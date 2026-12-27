@@ -1,0 +1,333 @@
+// SPDX-License-Identifier: MIT
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { armBle } from './arm-ble.mjs';
+
+const [python, archive, variant = 'main', ...flags] = process.argv.slice(2);
+const publicUrl = flags.find(value => value.startsWith('https://'));
+const withoutResponse = flags.includes('--without-response');
+if (!python || !archive) throw Error('node tests/radio.mjs <python-with-unicorn> <archive>');
+const { chromium } = process.env.K10_PLAYWRIGHT
+  ? await import(pathToFileURL(process.env.K10_PLAYWRIGHT))
+  : await import('playwright');
+const webusb = flags.includes('--webusb');
+const serial = webusb || flags.includes('--serial');
+const impaired = !serial && flags.includes('--impaired');
+const root = resolve(process.env.K10_SITE ?? 'docs');
+const server = createServer(async (req, res) => {
+  const pathname = new URL(req.url, 'http://localhost').pathname;
+  const path = resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
+  try {
+    if (!path.startsWith(root + '/')) throw Error();
+    const type = { '.svg':'image/svg+xml','.js':'text/javascript','.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html' }[path.slice(path.lastIndexOf('.'))];
+    let body = await readFile(path);
+    if (flags.includes('--cached-entry') && pathname === '/') {
+      body = body.toString().replaceAll((await readFile(resolve(root, 'version.txt'), 'utf8')).trim(),
+        '0000000000000000').replace(/<label class="listen"[^>]*>[\s\S]*?<\/label>/g,'');
+    }
+    if (flags.includes('--slow-start') && pathname.endsWith('/app.mjs'))
+      await new Promise(resolve => setTimeout(resolve, 900));
+    res.writeHead(200, type ? { 'Content-Type': type } : {});
+    res.end(body);
+  } catch {
+    if (!res.headersSent) res.writeHead(404);
+    res.end();
+  }
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+
+const browser = await chromium.launch({
+  executablePath: process.env.K10_CHROMIUM,
+  args: ['--no-sandbox'],
+});
+const page = await browser.newPage(serial && !webusb && variant === 'main'
+  ? {viewport: {width:1366, height:768}}
+  : {viewport: {width:390, height:844}, isMobile:true, hasTouch:true});
+const fixture = armBle(python, archive, variant, { install: flags.includes('--install'), panel: true, serial });
+const faults = [];
+let writes = 0, retired = false, dropWrite = 0;
+let dropHello = !serial, dropPage = !serial;
+let dropDirectories = impaired ? 2 : 0, fragments = 0, clock;
+let dropTail = false;
+let dropPTT = false, presses = 0;
+page.on('pageerror', error => faults.push(error.message));
+
+const play = (async () => {
+  try {
+    for (;;) {
+      const chunk = await fixture.transport.read();
+      if (!chunk || retired) return;
+      if (dropHello && chunk[0] === 0xab && chunk[4] === 0xbd) {
+        dropHello = false;
+        continue;
+      }
+      if (chunk[0] === 0xab && chunk[1] === 0xcd) {
+        dropTail = false;
+        // The ARM model skips busy waits. Model the UART turnaround on
+        // the browser side, including a lost write acknowledgement.
+        if (!serial && chunk[4] === 0xd9) await new Promise(resolve => setTimeout(resolve, 30));
+        if (dropPTT && chunk[4] === 0xd9 && chunk[11] === 2) {
+          dropPTT = false;
+          dropTail = true;
+        }
+        if (chunk[4] === 0xd9 && chunk[9] === 8 && dropDirectories) {
+          --dropDirectories;
+          dropTail = true;
+        }
+        if (chunk[4] === 0xd9 && chunk[11] === 3) fragments++;
+        if (impaired && chunk[4] === 0xd9 && chunk[2] === 136) {
+          dropPage = false;
+          dropTail = true;
+          await page.evaluate(bytes => globalThis.queueRadio(bytes), [...chunk]);
+        }
+      }
+      if (dropTail) continue;
+      if (dropPage && chunk[0] === 0xab && chunk[4] === 0xd9 && chunk[9] === 0) {
+        dropPage = false;
+        continue;
+      }
+      await page.evaluate(bytes => globalThis.queueRadio(bytes), [...chunk]);
+    }
+  } catch (error) { if (!retired) faults.push(error.message); }
+})();
+await page.exposeFunction('writeRadio', async data => {
+  assert.ok(data.length <= (serial ? 64 : 20));
+  writes++;
+  if (!serial && data.length === 20 && data[4] === 0xd8 && data[14] === 21 && data[15] === 0x51)
+    presses++;
+  if (dropWrite && --dropWrite === 0) {
+    await fixture.send('disconnect');
+    throw Error('GATT link lost during a partial request');
+  }
+  await fixture.send(Buffer.from(data).toString('hex'));
+});
+await page.addInitScript(({withoutResponse, serial, webusb, usbFaults}) => {
+  if (webusb) {
+    const check = ok => {if (!ok) throw Error('错误的 WebUSB 调用')};
+    const usb = new EventTarget();
+    globalThis.serialTest={choosers:0, opens:0, closes:0, claims:[], requests:[]};
+    Object.assign(serialTest,{hello:0,down:0,up:0,tx:false,quarters:0,full:0,inFaults:0});
+    let next;
+    const packets=[];
+    const device = {
+      vendorId:0x36b7,productId:1,
+      configuration: null,
+      async open(){serialTest.opens++;this.opened=true;},
+      async selectConfiguration(n) {
+        check(n===1);
+        this.configuration={configurationValue:1,interfaces:[
+          {interfaceNumber:0,alternates:[{interfaceClass:2,interfaceSubclass:2,alternateSetting:0}]},
+          {interfaceNumber:1,alternates:[{interfaceClass:10,alternateSetting:0,endpoints:[
+            {type:'bulk',direction:'in',endpointNumber:1,packetSize:64},
+            {type:'bulk',direction:'out',endpointNumber:2,packetSize:64},
+          ]}]}
+        ]};
+      },
+      async claimInterface(n){
+        if(serialTest.blocked) throw new DOMException('busy','NetworkError');
+        serialTest.claims.push(n);
+      },
+      async controlTransferOut(setup,bytes) {
+        check(setup.index===0 && setup.requestType==='class' && setup.recipient==='interface');
+        if(setup.request===32)check(String(bytes)==='0,150,0,0,0,0,8');
+        else check(setup.request===34 && setup.value===1);
+        serialTest.requests.push(setup.request);
+        return {status:'ok',bytesWritten:bytes?.length??0};
+      },
+      async transferOut(endpoint, data) {
+        check(endpoint===2 && this.opened && data.length<=64);
+        const cmd=(data[4]^0x16)|((data[5]^0x6c)<<8);
+        if (usbFaults && cmd===0x2bc && ++serialTest.hello<=2)
+          throw new DOMException('A transfer error has occurred.','NetworkError');
+        if (usbFaults && cmd===0x7d8) {
+          const key=data[14]^0xd5, flag=data[15]^0x40, page=data[13]^0x35;
+          if (key===21 && flag===0x51) {
+            serialTest.down++;
+            serialTest.tx=true;
+            if(serialTest.failDown){
+              serialTest.failDown=false;
+              serialTest.drop=true;
+              await globalThis.writeRadio([...data]);
+              throw new DOMException('A transfer error has occurred.','NetworkError');
+            }
+          }
+          if(key===21 && flag===0x53) {
+            serialTest.tx=false;
+            if(++serialTest.up===1) throw new DOMException('A transfer error has occurred.','NetworkError');
+          }
+          if(page<8 && serialTest.tx) {
+            if(flag>=0x80)serialTest.quarters++;else serialTest.full++;
+          }
+        }
+        await globalThis.writeRadio([...data]);
+        return {status:'ok',bytesWritten:data.length};
+      },
+      async transferIn(endpoint, length){
+        check(endpoint===1 && length===64 && this.opened && !next);
+        const arr=packets.shift() ?? await new Promise(resolve=>{next=resolve;});
+        if (usbFaults && serialTest.tx && !serialTest.inFaults) {
+          serialTest.inFaults++;
+          packets.unshift(arr);
+          throw new DOMException('A transfer error has occurred.','NetworkError');
+        }
+        const data=Uint8Array.from([0,...arr,0]);
+        return {status:'ok',data:new DataView(data.buffer,1,arr.length)};
+      },
+      async close(){
+        this.opened=false;
+        next?.([]);next=null;packets.length=0;
+        await new Promise(resolve=>setTimeout(resolve,250));
+        serialTest.closes++;
+      },
+    };
+    usb.requestDevice=async options=>{
+      check(options.filters.length===1 && options.filters[0].vendorId===0x36b7 && options.filters[0].productId===1);
+      serialTest.choosers++;return device;
+    };
+    globalThis.queueRadio=data=>{
+      if(!device.opened)return;
+      if(serialTest.drop){serialTest.drop=false;return;}
+      if(!next)packets.push(data);else{const resolve=next;next=null;resolve(data);}
+    };
+    Object.defineProperty(navigator,'serial',{value:undefined});
+    Object.defineProperty(navigator,'usb',{value:usb});
+    return;
+  }
+  if (serial) {
+    let controller;
+    globalThis.serialTest = {choosers:0, opens:0, closes:0, failures:2};
+    const port = {
+      async open() {
+        serialTest.opens++;
+        if (serialTest.failures-- > 0)
+          throw new DOMException("Failed to execute 'open' on 'SerialPort': Failed to open serial port.", 'NetworkError');
+        this.readable = new ReadableStream({start(c) { controller = c; }, cancel() { controller = null; }});
+        this.writable = new WritableStream({write(bytes) { return globalThis.writeRadio([...bytes]); }});
+      },
+      async setSignals() { throw new DOMException('No control lines', 'NetworkError'); },
+      async close() {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        serialTest.closes++;
+        controller = null;
+      },
+    };
+    globalThis.queueRadio = data => controller?.enqueue(Uint8Array.from(data));
+    Object.defineProperty(navigator, 'serial', {value: {requestPort: async () => { serialTest.choosers++; return port; }}});
+    return;
+  }
+  const rx = new EventTarget(), tx = {};
+  rx.properties = { notify:true };
+  tx.properties = withoutResponse ? { writeWithoutResponse:true } : { write:true };
+  rx.startNotifications = async () => {};
+  rx.stopNotifications = async () => {};
+  const method = withoutResponse ? 'writeValueWithoutResponse' : 'writeValueWithResponse';
+  tx[method] = data => globalThis.writeRadio([...new Uint8Array(data)]);
+  globalThis.queueRadio = value => {
+    rx.value = new DataView(Uint8Array.from(value).buffer);
+    rx.dispatchEvent(new Event('characteristicvaluechanged'));
+  };
+  const device = new EventTarget();
+  device.gatt = {
+    connected:false,
+    async connect() { this.connected = true; return this; },
+    disconnect() { this.connected = false; device.dispatchEvent(new Event('gattserverdisconnected')); },
+    async getPrimaryService() { return { getCharacteristic: async uuid => uuid.startsWith('0000fff2') ? tx : rx }; },
+  };
+  Object.defineProperty(navigator, 'bluetooth', { value: { requestDevice: async () => device } });
+}, {withoutResponse, serial, webusb, usbFaults:flags.includes('--usb-faults')});
+try {
+  await fixture.ready;
+  page.setDefaultTimeout(20000);
+  await page.goto(publicUrl ?? 'http://127.0.0.1:'+server.address().port+'/');
+  await page.waitForSelector('button[data-key="18"]');
+  await page.click(serial?'#usb':'#ble');
+  await page.waitForSelector('#keypad [data-key="2"]:enabled');
+  await page.waitForFunction(()=>document.querySelector('#telemetry').textContent.includes('7.60 V'));
+  await page.waitForTimeout(500);
+  if(process.env.K10_SCREENSHOTS)await page.screenshot({path:resolve(process.env.K10_SCREENSHOTS,'live-'+(webusb?'otg':serial?'desktop':'ble')+'.png'),fullPage:true});
+  const ptt=page.locator('[data-key="18"]');
+  await ptt.scrollIntoViewIfNeeded();
+  const box=await ptt.boundingBox();
+  clock=setInterval(()=>void fixture.send('ticks 2'),75);
+  for(const action of ['release','blur']){
+    await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+    await page.mouse.down();
+    await page.waitForFunction(()=>document.querySelector('#keypad').dataset.tx==='true',null,{timeout:6000});
+    await page.waitForTimeout(480);
+    await fixture.send('ptt-started');
+    if(action==='blur')await page.evaluate(()=>dispatchEvent(new Event('blur')));
+    await page.mouse.up();
+    await page.waitForFunction(()=>document.querySelector('#keypad').dataset.tx==='false');
+    await page.waitForTimeout(480);
+    await fixture.send('ptt-released');
+  }
+  clearInterval(clock);
+  console.log('PTT, release and focus loss OK');
+  await page.check('#phone-audio');
+  await page.waitForFunction(()=>document.querySelector('#mirror-audio-note').textContent.includes('等待信号'));
+  await fixture.send('audio-open');await fixture.send('phone-muted');
+  await fixture.send('audio-next');
+  await page.waitForFunction(()=>document.querySelector('#mirror-audio-note').textContent.includes('正在收听'));
+  await fixture.send('audio-close');
+  await page.uncheck('#phone-audio');await page.waitForTimeout(420);await fixture.send('phone-stopped');
+  console.log('phone audio and radio mute OK');
+  const before=await page.locator('#screen').evaluate(c=>c.toDataURL());
+  await page.click('#keypad [data-key="2"]');
+  await page.waitForTimeout(320);await fixture.send('wait-key');
+  await page.waitForFunction(b=>document.querySelector('#screen').toDataURL()!==b,before);
+  await page.click('#keypad [data-key="14"]');
+  await page.waitForTimeout(320);await fixture.send('wait-side');
+  await page.waitForTimeout(650);
+  await page.click('#pause');
+  assert.equal(await page.locator('#pause').textContent(),'继续');
+  await page.click('#one');
+  await page.click('#pause');
+  const file=page.waitForEvent('download');
+  await page.click('#save-screen');
+  assert.match((await file).suggestedFilename(),/png$/);
+  console.log('LCD, battery, MENU, EXIT, pause, snapshot and PNG OK');
+  await page.click('[data-page="radio"]');
+  await page.waitForTimeout(800);
+  await fixture.send('settle');
+  await page.waitForFunction(()=>document.querySelector('#vfo-a').textContent.includes('435.000'));
+  await page.selectOption('#tune-side','1');
+  await page.fill('#tune-frequency','145.52500');
+  await page.click('#tune-form [type=submit]');
+  await page.waitForFunction(()=>document.querySelector('#vfo-b').textContent.includes('145.525'));
+  await page.click('#restore-tune');
+  await page.waitForFunction(()=>document.querySelector('#vfo-b').textContent.includes('145.375'));
+  await page.click('.subnav [data-page="media"]');
+  await page.click('#receive-sstv');
+  await page.waitForFunction(()=>document.querySelector('#receive-sstv').textContent.includes('停止接收')&&!document.querySelector('#receive-sstv').disabled);
+  await fixture.send('audio-open');
+  for(let n=0;n<15;n++){await fixture.send('audio-next');await page.waitForTimeout(41)}
+  await fixture.send('audio-close');
+  await page.waitForFunction(()=>document.querySelector('#receive-note').textContent.includes('15 帧'));
+  await page.click('#receive-sstv');
+  await page.waitForSelector('#recordings li audio');
+  console.log('B VFO retune, restore, radio RX, WAV and SSTV start/stop OK');
+  await page.click('[data-page="channels"]');
+  await page.fill('#count','2');
+  await page.click('#read-channels');
+  await page.waitForSelector('#channel-rows tr button');
+  await page.locator('#channel-rows tr button').first().click();
+  await page.fill('#edit-name','八字中文频道测试');
+  await page.click('#edit-save');
+  await page.waitForFunction(()=>document.querySelector('#channel-rows').textContent.includes('八字中文频道测试'));
+  console.log('16-byte name write and readback OK');
+  await page.click('[data-page="settings"]');
+  await page.click('#settings-read');
+  await page.waitForSelector('#settings-fields:enabled');
+  await page.click('#disconnect');
+  await page.waitForFunction(()=>document.body.dataset.link==='off');
+  assert.deepEqual(faults,[]);
+  console.log(webusb?'WebUSB':serial?'Web Serial':'Web Bluetooth',variant,'OK');
+} catch(e){
+  console.error(faults, await page.evaluate(()=>['radio-status','live-note','screen-note','channel-status','edit-status','settings-note','diagnostics'].map(i=>document.getElementById(i)?.textContent)));
+  throw e;
+}finally{
+  clearInterval(clock);retired=true;await fixture.close();await play;await browser.close();server.close();
+}
