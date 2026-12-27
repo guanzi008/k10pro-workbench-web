@@ -110,6 +110,7 @@ export class Handset {
     this.wake?.();
   }
 
+  get listening(){return this.wireless && !!this.session.mirrorAudio;}
   async query(page, key, flag, replyMs) {
     const sequence = this.sequence = (this.sequence + 1) & 255;
     const data = new Uint8Array(8);
@@ -118,9 +119,12 @@ export class Handset {
     const reply = await this.session.request(encodeMessage(PANEL, data), PANEL + 1,
       bytes => bytes[0] === sequence && bytes[1] === page, {optional:true, replyMs});
     if (!reply) {
-      this.session.parser.reset();
+      // The next notification may be the tail of an independent ADPCM
+      // frame. A missed LCD response must not discard that audio.
+      if(!this.listening)this.session.parser.reset();
       return null;
     }
+    this.session.lastMirrorRequest=performance.now();
     const body = reply.payload;
     if (body[2] === 1) throw Error('手台会话已变更，请重新连接。');
     return body;
@@ -138,12 +142,16 @@ export class Handset {
     const pending = this.partial;
     let tries = 0;
     while (pending.part < 4) {
-      if (this.closed || this.pttDue) return null;
+      if (this.closed || this.pttDue || this.session.mirrorChanging) return null;
       const part = pending.part;
       const body = await this.query(page, NO_KEY, part < 0 ? 0 : 0x80 + part,
         this.held ? 170 : this.wireless ? 650 : 450);
       if (!body) {
         if (this.held || this.pttDue) return null;
+        if (this.listening) {
+          if (part < 0) pending.part=0;
+          return null;
+        }
         if (++tries >= 3) throw Error(`读屏第 ${page + 1} 页超时，请重新连接手台。`);
         if (part < 0) pending.part = 0;
         continue;
@@ -170,7 +178,7 @@ export class Handset {
     let body;
     // Retry only reads. Each request gets a fresh sequence to reject
     // the late response to a timed-out operation.
-    const attempts = stroke ? 1 : probe && this.wireless ? 5 : 3;
+    const attempts = stroke || this.listening ? 1 : probe && this.wireless ? 5 : 3;
     for (let i = 0; i < attempts; ++i) {
       if (this.closed) return null;
       if (i && this.pttDue) return null;
@@ -191,6 +199,12 @@ export class Handset {
         return null;
       }
       if (this.pttDue || this.held) return null;
+      if(this.listening){
+        if(stroke)this.status('按键回执丢失，请核对手台显示。',true);
+        else if(!this.screenMisses)this.status('屏幕更新延迟，保留收听并重试。',true);
+        this.screenMisses=(this.screenMisses||0)+1;
+        return null;
+      }
       if (stroke) throw Error('按键未收到回执，请核对手台状态再连接。');
       if (probe && this.wireless) {
         const token = new Uint8Array(4);
@@ -202,6 +216,7 @@ export class Handset {
       }
       throw Error('未收到屏幕摘要，请检查工作台固件和配套资源后重连。');
     }
+    this.screenMisses=0;
     if (probe) this.canTalk = body[3] === 2;
     const version = key === PTT || (probe && this.canTalk) ? 2 : 1;
     if (body[3] !== version || body.length !== 20) throw Error('手台屏幕摘要版本或长度错误。');
@@ -248,6 +263,7 @@ export class Handset {
         this.ptt(false);
         if (!this.pendingUp) { await this.pause(200); continue; }
       }
+      if(this.session.mirrorChanging && !this.held && !this.pendingUp){await this.pause(40);continue;}
       if(this.frozen && !this.single && !this.held && !this.pendingUp){await this.pause(400);continue;}
       const single=this.single;this.single=false;
       let stroke;
@@ -268,7 +284,11 @@ export class Handset {
       if (!this.held && !this.startVoice) this.mic?.stop();
       if (this.held && this.talking) this.mic?.gate();
       this.mic?.refresh();
-      if (!table) continue;
+      if (!table) {
+        if(this.listening && !this.held && !this.pendingUp && !this.queue.length)
+          await this.pause(Math.min(1400,(this.screenMisses||1)*250));
+        continue;
+      }
       if (this.closed) return;
       if (stroke && stroke.key !== PTT) this.nextKey = performance.now() + (stroke.held ? 1450 : 140);
       const checks = new DataView(table.buffer, table.byteOffset, table.byteLength);
@@ -290,16 +310,19 @@ export class Handset {
         this.pixels.set(bytes, PAGE_SIZE * page);
         this.hashes[page] = crc16X25(bytes);
         changed = true;
+        // Leave air time for 40 ms audio notifications. Resume unchanged
+        // pages on the next sweep. Never defer PTT release.
+        if(this.listening && !this.held)break;
       }
       this.ready = true;
       if (single || (!stroke && !this.held) || changed || (stroke && stroke.key !== PTT && !this.queue.length && !this.busy)) this.draw(this.pixels);
-      if(this.sample && performance.now()>(this.sampleAt??0) && !stroke && !this.held && !this.pendingUp &&
+      if(this.sample && !this.session.mirrorChanging && performance.now()>(this.sampleAt??0) && !stroke && !this.held && !this.pendingUp &&
           !this.retiring && !this.closed && !this.session.mirrorAudio && !this.queue.length){
         this.sampleAt=performance.now()+4200;
         try {await this.sample();} catch { /* A missed meter poll need not stop LCD updates. */ }
       }
       if (!this.pttDue) await this.pause(this.held ? Math.max(1,this.nextHold-performance.now())
-        : this.queue.length ? 15 : this.session.mirrorAudio ? Math.max(180,this.interval||0) : this.interval||100);
+        : this.queue.length ? 15 : this.listening ? Math.max(this.session.mirrorAudio.open?850:450,this.interval||0) : this.interval||100);
     }
   }
 

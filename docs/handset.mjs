@@ -3,13 +3,15 @@ import {bindWiredMic} from './protocol/wired-mic.mjs';
 import {bindMirrorAudio} from './protocol/mirror-audio.mjs';
 import {Handset} from './protocol/panel.mjs';
 
-export function bindHandset(el, status, live) {
+export function bindHandset(el, status, live, log) {
   const retry=el('mirror-retry'), display=el('screen'), note=el('screen-note'), keys=el('keypad');
   const ctx=display.getContext('2d'), image=ctx.createImageData(128,64);
-  const monitor=bindMirrorAudio(el('phone-audio'),el('mirror-audio-note'));
+  const monitor=bindMirrorAudio(el('phone-audio'),el('mirror-audio-note'),log);
   let session, panel, pressed, leaving;
   const visible=()=>document.body.dataset.page==='mirror' && !document.hidden;
-  const say=(text,error)=>status(note,text,error);
+  const say=(text,error)=>{
+    if(note.textContent!==text || note.dataset.error!==String(!!error))status(note,text,error);
+  };
   const controls=[
     [20,'A/B'],[21,'V/M'],[22,'BAND'],[19,'侧键 3'],
     [2,'MENU'],[6,'◀'],[10,'▶'],[14,'EXIT'],
@@ -63,6 +65,10 @@ export function bindHandset(el, status, live) {
         monitor.bind(session);
         bindWiredMic(el('wired-mic'),el('wired-note'),el('phone-audio'),panel);
         retry.hidden=true;
+        if(session.resumeMonitor && visible()){
+          session.resumeMonitor=false;
+          el('phone-audio').click();
+        }
       }
       keys.dataset.tx=String(panel.held && panel.talking);
       const mic=panel.mic?.enabled?'手机':'手台';
@@ -82,7 +88,7 @@ export function bindHandset(el, status, live) {
     btn.type='button';btn.disabled=true;btn.textContent=bit===18?'PTT':name;btn.dataset.key=bit;
     btn.oncontextmenu=e=>e.preventDefault();
     btn.onpointerdown=e=>{
-      if(!panel?.ready || panel.frozen || e.button!==0 || pressed || leaving)return;
+      if(!panel?.ready || panel.frozen || session.mirrorChanging || e.button!==0 || pressed || leaving)return;
       btn.setPointerCapture(e.pointerId);
       pressed={id:e.pointerId,start:performance.now(),bit,button:btn};
       btn.classList.add('pressed');
@@ -147,7 +153,7 @@ export function bindHandset(el, status, live) {
   addEventListener('blur',()=>release());
   addEventListener('pagehide',()=>release());
   addEventListener('keydown',e=>{
-    if(e.code!=='Space'||!visible()||!panel?.ready||e.repeat||pressed||panel.frozen||
+    if(e.code!=='Space'||!visible()||!panel?.ready||e.repeat||pressed||panel.frozen||session.mirrorChanging||
       e.target.closest('input,select,button,textarea,summary,dialog,[contenteditable]'))return;
     e.preventDefault();
     const button=keys.querySelector('[data-key="18"]');

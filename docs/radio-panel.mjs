@@ -164,7 +164,8 @@ export function bindLivePanel(el, showStatus) {
     el('restore-tune').disabled = true;
     el('sw-close').disabled = true;
     el('tune-form').querySelector('[type="submit"]').disabled = true;
-    showStatus(liveNote, idlePrompt());
+    liveNote.textContent=next?.identity && !next.locked ? '正在读取手台实时状态…' : idlePrompt();
+    liveNote.dataset.error='false';
     renderAudio();
   }
 
@@ -245,9 +246,10 @@ export function bindLivePanel(el, showStatus) {
         el('refresh-live').hidden = false;
         return;
       }
+      const firstStatus=!snapshot;
       showSnapshot(state);
       window.dispatchEvent(new Event('k10-live'));
-      if (initial) showStatus(liveNote, '工作台固件已连接。');
+      if(firstStatus)showStatus(liveNote,'工作台固件已连接。');
     } catch (error) {
       if (session === target) showStatus(liveNote, error.message, true);
     } finally {

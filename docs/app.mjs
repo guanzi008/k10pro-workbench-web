@@ -27,13 +27,13 @@ el('capabilities').textContent='浏览器接口　'+['serial','usb','ble'].map((
 const unsupported=!Object.values(support).some(Boolean)
  ? '此浏览器无法直连手台。安卓请使用 Chrome，电脑请使用支持设备接口的 Chrome 或 Edge。可直接使用地图、过境和 WAV 解码。' : '';
 
-let reconnectTask, attempts=0, resumeAudio=false;
+let reconnectTask, attempts=0, resumeAudio=false, resumeMonitor=false;
 const reconnect=el('reconnect');
 function cancelReconnect() {
   clearTimeout(reconnectTask);
   reconnectTask=null;
   attempts=0;
-  resumeAudio=false;
+  resumeAudio=false;resumeMonitor=false;
 }
 function retryLink(){
   if(!reconnect.checked || disconnecting || attempts>=4) {
@@ -67,7 +67,7 @@ function showStatus(element, value, isError = false) {
 }
 
 const livePanel = bindLivePanel(el, showStatus);
-const handset=bindHandset(el,showStatus,livePanel);
+const handset=bindHandset(el,showStatus,livePanel,log);
 const channelsPanel = bindChannels(el, showStatus, livePanel.safeToEdit);
 const satellitePanel = bindSatellitePanel(el, showStatus, livePanel);
 
@@ -185,8 +185,11 @@ async function connect(transportKind,retrying=false) {
       onAudio: (command, data) => { if (active === session) livePanel.onAudio(command, data); },
       onDisconnect: error => {
         if (active !== session) return;
-        const retry = !wired && !disconnecting && (retrying || opening !== operation);
-        if(retry)resumeAudio=resumeAudio || session.audioActive;
+        const retry = error.code!=='MUTE_UNCONFIRMED' && !wired && !disconnecting && (retrying || opening !== operation);
+        if(retry){
+          resumeAudio=resumeAudio || session.audioActive;
+          resumeMonitor=resumeMonitor || !!(session.mirrorAudio?.active && !session.mirrorChanging && !document.hidden);
+        }
         if (opening === operation && session.identity) opening = null;
         else if (opening === operation) {
           clearConnection();
@@ -208,6 +211,7 @@ async function connect(transportKind,retrying=false) {
       if (active !== session) return;
       showStatus(radioStatus, `已连接 · ${firmware} · ${wired ? 'USB' : '蓝牙'}`);
     }
+    session.resumeMonitor=retrying && resumeMonitor && document.body.dataset.page==='mirror' && !document.hidden;
     bindConnection(session);
     if (session.identity) livePanel.startPolling(retrying && resumeAudio);
     cancelReconnect();
@@ -269,6 +273,7 @@ async function navigate(name) {
     finally{disconnecting=false;updateConnection();}
   }
   if(!frame.hidden && frameReady && !['slots','fw'].includes(name)) frame.contentWindow.showTab('slots');
+  if(name!=='mirror'){resumeMonitor=false;if(active)active.resumeMonitor=false;}
   const main=['radio','media'].includes(name)?'mirror':name;
   document.body.dataset.page=name;
   for(const button of pages)button.setAttribute('aria-pressed',String(button.dataset.page===(button.closest('.radio-nav')?main:name)));
@@ -289,7 +294,13 @@ for(const button of pages)button.onclick=()=>navigate(button.dataset.page);
 el('setup').onclick=()=>navigate('settings');
 el('show-media').onclick=()=>navigate('media');
 el('station-map').addEventListener('click',()=>map.fitStations());
-document.addEventListener('visibilitychange',()=>{if(document.hidden)dispatchEvent(new Event('k10-background'))});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){
+    resumeMonitor=false;
+    if(active)active.resumeMonitor=false;
+    dispatchEvent(new Event('k10-background'));
+  }
+});
 const initial=location.hash.slice(1);
 bindConnection(null);
 navigate(pages.some(b=>b.dataset.page===initial)?initial:'mirror');

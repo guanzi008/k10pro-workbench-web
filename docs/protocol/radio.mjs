@@ -91,13 +91,16 @@ export class RadioSession {
         const bytes = await this.transport.read();
         if (this.closed) return;
         if (!bytes) throw new Error('手台已断开');
-        if (this.mode !== 'stock' && !this.audioActive) this.stream.push(bytes);
+        if (this.mode !== 'stock' && !this.audioActive && !this.mirrorAudio) this.stream.push(bytes);
         for (const frame of this.parser.push(bytes)) {
           if (frame.command === STOCK_APRS && this.mode === 'stock') {
             const report = stockReport(frame.payload);
             if (report) this.onReport(report);
           } else if (this.mirrorAudio && (frame.command === LIVE.AUDIO_FRAME || frame.command === LIVE.AUDIO_STATUS)) {
-            this.mirrorAudio.feed(frame.command, frame.payload);
+            const mirror=this.mirrorAudio;
+            const received=mirror.received;
+            mirror.feed(frame.command, frame.payload);
+            if(mirror.received!==received)mirror.lastFrameAt=performance.now();
           } else if (this.live && (frame.command === LIVE.AUDIO_FRAME || frame.command === LIVE.AUDIO_STATUS)) {
             if (frame.command === LIVE.AUDIO_FRAME && [165,229].includes(frame.payload.length) && frame.payload[4] <= 88)
               {this.lastAudio = Date.now(); this.previousAttempt=undefined;}
