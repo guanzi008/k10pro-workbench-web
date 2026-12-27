@@ -1,0 +1,51 @@
+# K10 Pro 工作台网页版
+
+[打开工作台](https://guanzi008.github.io/k10pro-workbench-web/) · [Android 工作台](https://github.com/guanzi008/k10pro-nor-companion/releases/latest) · [原版网页仿真](https://guanzi008.github.io/k10pro-nor-companion/)
+
+用电脑或手机浏览器直接连接 UV-K10 Pro。页面通过浏览器本地设备接口收发数据，无需运行电脑转发服务。镜像和实时控制适配 8.01.53 工作台标准版、工作台数字直输版及对应 NOR 资源。
+
+![电脑端的工作台，画面来自固件仿真](previews/desktop.png)
+
+## 使用
+
+1. 已有工作台固件和配套资源时，正常开机并回到主屏。关闭其他正在占用同一手台的网页或应用。
+2. 点 **USB 连接** 或 **蓝牙连接**，选择自己的手台。电脑优先使用 Web Serial，安卓优先使用 WebUSB。可以在「设置」切换 USB 接口。蓝牙使用 FF12 服务、FFF2 写入与 FFF3 通知。浏览器不提供直接设置 ATT MTU 的接口。
+3. 在镜像页操作按键。按住 PTT，等手台确认发射后再讲话。松开、窗口失焦或离开镜像时结束远程按住操作。请在获准的频率和条件下使用。常规发射使用手台麦克风。本机麦克风需要独立音频适配线和支持指定输出设备的浏览器。
+4. **首次安装**请先在「固件」选择相应的工作台版，按页面提示进入升级模式。完成后正常开机，再进「槽位」连接 USB，检查图标和运行库。应用和固件写入使用 USB。安装器独占接口，先断开实时电台再开始写入。普通版和历史版仅用于按需切换。
+
+| 页面 | 功能 |
+| --- | --- |
+| 槽位 | 16 槽，自动匹配 8.01.49 与 8.01.53 目录，预览、导入、安装、覆盖和删除 |
+| 信道 | 分段读取、搜索、新建、编辑、写后回读、CSV 导出，名称按 16 字节处理 |
+| 镜像 | 128 × 64 点阵，反色、暂停、抓帧、保存 PNG、刷新率、侧键及 PTT。本机收听时手台静音 |
+| 镜像 → 实时电台 | A/B、临时调频、步进、静噪、带宽、恢复机身设置、Si4732 短波、收音与手动录音 |
+| 镜像 → 录音与 SSTV | 本地收图、录音回放、WAV 导入、离线解码与 PNG 导出。可用[灰阶样本](tests/K10-Robot36.wav)测试 |
+| 地图 | APRS 台站、手台 GPS、原厂 APRS、KISS、NMEA、历史报文、APRS-IS 只读订阅、卫星地面轨迹 |
+| 过境 | 位置、未来 24 小时过境、方位仰角、手机指向、轨道文件导入、下行频率跟踪。中国空间站用于轨道观测 |
+| 固件 | 内置五种镜像，核对版本和完整性，逐块显示写入进度 |
+| 设置与更新 | 接口能力、蓝牙上报、时钟、开机文字、双守听、设置回读、APRS 历史、校准备份、下载客户端 |
+
+## 浏览器和数据
+
+- 推荐使用支持对应 API 的桌面 Chrome 或 Edge、Android Chrome。手机 USB 需要 OTG 和数据线。系统驱动、设备权限和浏览器实现会影响实际可用性。iPhone 和 iPad 浏览器缺少相应设备接口时，只能使用无需直连的功能。参见 [Web Bluetooth](https://developer.chrome.com/docs/capabilities/bluetooth)、[Web Serial](https://developer.chrome.com/docs/capabilities/serial)、[WebUSB](https://developer.chrome.com/docs/capabilities/usb)。
+- 浏览器会限制后台音频、定时器和方向传感器。收音、卫星跟踪时请保持页面在前台。手机指向需要绝对方向传感器与权限。不能用时可查看数值和过境图。
+- 音频及图片在本机解码，使用 IndexedDB 保留最近各 12 项。清除网站数据会移除本地记录，请及时下载。地图加载 [OpenStreetMap](https://www.openstreetmap.org/copyright) 瓦片。轨道按目标从 CelesTrak 或 SatNOGS 获取。主动订阅 [APRS-IS](https://www.aprs-is.net/connecting.aspx) 时才向所选 WSS 服务器提交呼号、筛选中心及半径。外部数据源的可用性由其运营方决定。
+
+## 开发和验证
+
+静态站点在 `docs/`。可用 `python3 -m http.server --bind 127.0.0.1 --directory docs 8080` 测试，远程访问需要 HTTPS。开发测试使用 Node.js 22 和 Playwright Chromium，设置 `K10_PLAYWRIGHT` 可指定 Playwright 的 index.mjs 路径。
+
+```sh
+node tests/ui.mjs
+node tests/radio.mjs "$K10_ARM_PY" "$K10_ARM_ARCHIVE" main --serial
+node tests/radio.mjs "$K10_ARM_PY" "$K10_ARM_ARCHIVE" mainDirect --webusb
+node tests/radio.mjs "$K10_ARM_PY" "$K10_ARM_ARCHIVE" main
+node tests/installer.mjs "$K10_ARM_PY" "$K10_ARM_ARCHIVE"
+node tests/sstv.mjs ../companion/android/app/build
+```
+
+ARM 联测依赖同级 firmware 项目、Unicorn 与本地固件仿真归档。SSTV 二进制样本由 [Android AudioPassTest](https://github.com/guanzi008/k10pro-nor-companion/blob/main/docs/audio/README.md) 生成。测试替代浏览器硬件接口，执行实际工作台协议、ARM 固件代码和模拟引导程序。未使用真实无线电、USB 外设或手机传感器，未验证物理链路稳定性。
+
+## 来源
+
+基于 [K10 Pro 工作台 0.7.1](https://github.com/guanzi008/k10pro-nor-companion/tree/25df59dddade1217d4b2e64cc0bdd1fabe9ddf5e) 的协议层、移动界面、Kotlin/JS 解码器及同版本安装器资源。网页适配、镜像布局、传输管理、地图和卫星接口在本仓库维护。安装器快照来自 [NOR 插件中心](https://github.com/guanzi008/k10pro-nor-web/tree/1219ec52e3bd783ba0e11f929ebaef0606a883aa)。原有代码、固件、插件和第三方资源按各自许可分发，详见 [NOTICE](docs/NOTICE)、[Apache 许可](docs/LICENSE-APACHE)、[插件许可](docs/installer/licenses/)、[satellite.js](docs/vendor/satellite.LICENSE.md) 和 [Leaflet 1.9.4](docs/vendor/leaflet/LICENSE)。
