@@ -13,21 +13,23 @@
   <script defer src="./sstv.js"></script>
   <script type="importmap">
   {"imports":{
-    "./handset.mjs":"./handset.mjs?v=101",
-    "./radio-panel.mjs":"./radio-panel.mjs?v=101",
-    "./protocol/frame.mjs":"./protocol/frame.mjs?v=101",
-    "./protocol/mirror-audio.mjs":"./protocol/mirror-audio.mjs?v=101",
-    "./protocol/panel.mjs":"./protocol/panel.mjs?v=101",
-    "./protocol/radio.mjs":"./protocol/radio.mjs?v=101",
-    "./core/orbit.mjs":"./core/orbit.mjs?v=101"
+    "./core/audio.mjs":"./core/audio.mjs?v=102",
+    "./protocol/transports.mjs":"./protocol/transports.mjs?v=102",
+    "./handset.mjs":"./handset.mjs?v=102",
+    "./radio-panel.mjs":"./radio-panel.mjs?v=102",
+    "./protocol/frame.mjs":"./protocol/frame.mjs?v=102",
+    "./protocol/mirror-audio.mjs":"./protocol/mirror-audio.mjs?v=102",
+    "./protocol/panel.mjs":"./protocol/panel.mjs?v=102",
+    "./protocol/radio.mjs":"./protocol/radio.mjs?v=102",
+    "./core/orbit.mjs":"./core/orbit.mjs?v=102"
   }}
   </script>
-  <script type="module" src="./app.mjs?v=101"></script>
+  <script type="module" src="./app.mjs?v=102"></script>
 </head>
 <body data-page="mirror" data-link="off">
   <header class="top"><div class="wrap">
     <div class="masthead">
-      <h1 class="brand"><img src="mark.svg" width="34" height="34" alt="">K10 Pro <span>工作台</span><small>1.0.1</small></h1>
+      <h1 class="brand"><img src="mark.svg" width="34" height="34" alt="">K10 Pro <span>工作台</span><small>1.0.2</small></h1>
       <span id="link" role="status">未连接</span>
       <div class="connect-actions">
         <button id="usb" type="button"><svg viewBox="0 0 24 24"><path d="M12 19V3m-3 3 3-3 3 3m-3 11-6-4V9m6 5 6-4V7"/><circle cx="12" cy="20" r="1.6"/><circle cx="6" cy="8" r="1"/><path d="M17 5h2v2h-2z"/></svg>USB 连接</button>
@@ -313,7 +315,7 @@
       </section>
       <iframe id="installer" title="应用与固件安装" hidden allow="serial; usb"></iframe>
       <section class="card" data-view="updates">
-        <div class="section-head"><h2>K10 Pro 工作台</h2><span class="micro">WEB 1.0.1</span></div>
+        <div class="section-head"><h2>K10 Pro 工作台</h2><span class="micro">WEB 1.0.2</span></div>
         <p>配合 8.01.53 工作台版固件与对应 NOR 资源使用。首次安装请先刷入主固件，正常开机后进入槽位页安装资源。</p>
         <div class="buttons"><button data-page="fw">安装固件</button><button class="secondary" data-page="slots">管理应用</button></div>
         <div class="links">

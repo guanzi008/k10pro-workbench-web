@@ -50,11 +50,13 @@ ARM 联测依赖同级 firmware 项目、Unicorn 与本地固件仿真归档。S
 
 基于 [K10 Pro 工作台 0.7.1](https://github.com/guanzi008/k10pro-nor-companion/tree/25df59dddade1217d4b2e64cc0bdd1fabe9ddf5e) 的协议层、移动界面、Kotlin/JS 解码器及同版本安装器资源。网页适配、镜像布局、传输管理、地图和卫星接口在本仓库维护。安装器快照来自 [NOR 插件中心](https://github.com/guanzi008/k10pro-nor-web/tree/1219ec52e3bd783ba0e11f929ebaef0606a883aa)。原有代码、固件、插件和第三方资源按各自许可分发，详见 [NOTICE](docs/NOTICE)、[Apache 许可](docs/LICENSE-APACHE)、[插件许可](docs/installer/licenses/)、[satellite.js](docs/vendor/satellite.LICENSE.md) 和 [Leaflet 1.9.4](docs/vendor/leaflet/LICENSE)。
 
-## 1.0.1 本机收听
+## 1.0.2 蓝牙收音与本机收听
 
-收听期间优先传输音频，蓝牙降低后台读屏频率。屏幕摘要丢失时保留原画面并退避重读，不重发按键或 PTT。停止回执缺失时先查询状态，如连续无法确认，关闭连接并停止续期，让固件恢复手台放音。页面离开镜像时会结束本机收听。
+实时电台、SSTV 与镜像共用停止收音的处理流程。点击关闭时立即停止本机播放、结束录音，并向手台确认采集状态。停止指令丢失时只补发关闭命令。镜像连续无法确认停止时，保持蓝牙连接并暂停读屏与续期，让手台恢复放音。仍无回执时，实时电台显示「重试关闭」。切回镜像前请确认手台状态。
 
-- `node --test tests/mirror-stream.test.mjs` 检查被截断的音频后跟屏幕回复的情况。
-- 给 `tests/radio.mjs` 的蓝牙测试追加 `--listen-stress`，向固件模拟器连续输入音频并丢弃三条读屏回复。
-- 设置 `K10_CAPTURE` 为 Android AudioPassTest 生成的 robot36-main-classic.bin，追加 `--listen-stress --audio-wire --lost-start --lost-probe --lost-stop`，按 40 ms 间隔回放 930 帧和控制丢包。另可分别测试 `--no-stop-ack` 和 `--reconnect-listen`。
+支持长帧的工作台固件优先用 241 字节传输蓝牙音频。手台确认正在采集且有连续音频发送记录，网页却没有收到完整数据时，切至 177 字节。USB 保持原来的音频格式。镜像收听时降低读屏频率，掉帧计数与采样缺失分别显示。丢失的声音无法从后续数据还原。
+
+- `node --test tests/mirror-stream.test.mjs` 检查两种音频帧截断后跟屏幕、停止或状态回复，以及掉帧时的播放队列。
+- 在 `tests/radio.mjs` 蓝牙测试中追加 `--ble-loss --stop-loss --live-loss`，验证丢帧、丢失停止命令、读回及蓝牙写入失败后的恢复。另可分别测试 `--no-stop-ack`、`--reconnect-listen` 和 `--live-short`。
+- 设置 `K10_CAPTURE` 为 Android AudioPassTest 生成的 robot36-main-ble.bin，追加 `--listen-stress --audio-wire --lost-start --lost-probe --lost-stop`，以 70 ms 间隔回放 532 帧。使用 robot36-main-classic.bin 时再追加 `--short-only`，先截断长帧，检查自动切换后再以 40 ms 间隔回放 930 帧。
 - 发布网页前可运行 `node scripts/orbits.mjs` 更新本站轨道文件。数据来自 SatNOGS 公共 API，只保留通过编号、校验位和历元检查的记录。
