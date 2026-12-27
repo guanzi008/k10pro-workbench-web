@@ -19,6 +19,12 @@ const listenStress=flags.includes('--listen-stress');
 const lostStart=flags.includes('--lost-start');
 const lostStop=flags.includes('--lost-stop');
 const noStopAck=flags.includes('--no-stop-ack');
+const stopLoss=flags.includes('--stop-loss');
+const liveLoss=flags.includes('--live-loss');
+const shortOnly=flags.includes('--short-only');
+const bleLoss=flags.includes('--ble-loss');
+let shortRequests=0, lostFrames=0, dropLong=shortOnly, longRequests=0;
+let loseNextStop=false,discardStops=0,blockedAudioAcks=0;
 let blackhole=false;
 const replay=flags.includes('--audio-wire');
 const dropProbe=flags.includes('--lost-probe');
@@ -75,12 +81,21 @@ const play = (async () => {
       }
       if (chunk[0] === 0xab && chunk[1] === 0xcd) {
         dropTail = blackhole;
+        if(!serial && pendingDropProbe && chunk[4]===0xb1){
+          missedChecks++;pendingDropProbe=false;dropTail=true;
+        }
         if(!serial && chunk[4]===0xe1){
+          if(blockedAudioAcks>0){blockedAudioAcks--;dropTail=true;}
           if(pendingDropProbe && chunk[9]===1){missedChecks++;pendingDropProbe=false;dropTail=true;}
           if(dropStart && chunk[9]===1){dropStart=false;dropTail=true;console.log('dropped START ACK');}
           if(dropStop && chunk[9]===0){droppedStop++;dropStop=false;dropTail=true;console.log('dropped STOP ACK');}
         }
         if(streaming && chunk[4]===0xe6)packets++;
+        if(!serial && chunk[4]===0xe6 && chunk[2]===233 && dropLong){
+          // Only the leading fragment reaches the browser.
+          await page.evaluate(bytes=>window.queueRadio(bytes),[...chunk]);
+          dropTail=true;lostFrames++;
+        }
         if(streaming && chunk[4]===0xd9 && chunk[9]===8 && !dropDirectories)screenRecovered=true;
         // The ARM model skips busy waits. Model the UART turnaround on
         // the browser side, including a lost write acknowledgement.
@@ -120,8 +135,19 @@ await page.exposeFunction('writeRadio', async data => {
   writes++;
   if(!serial && data[0]===171 && data[1]===205){
     if(data[4]===0xbc)hellos++;
-    if(data[4]===0xe0 && data[8]===1)startCount++;
-    if(data[4]===0xe0 && data[8]===0)stopCount++;
+    if(data[4]===0xe0 && data[8]===1){
+      startCount++;
+      if(data[9]&0x40)longRequests++;else shortRequests++;
+    }
+    if(data[4]===0xe0 && data[8]===0){
+      stopCount++;
+      if(loseNextStop || discardStops>0){
+        loseNextStop=false;
+        if(discardStops>0)discardStops--;
+        console.log('FFF2 accepted STOP but the UART never received it');
+        return;
+      }
+    }
   }
   if (!serial && data.length === 20 && data[4] === 0xd8 && data[14] === 21 && data[15] === 0x51)
     presses++;
@@ -251,7 +277,13 @@ await page.addInitScript(({withoutResponse, serial, webusb, usbFaults}) => {
   rx.startNotifications = async () => {};
   rx.stopNotifications = async () => {};
   const method = withoutResponse ? 'writeValueWithoutResponse' : 'writeValueWithResponse';
-  tx[method] = data => globalThis.writeRadio([...new Uint8Array(data)]);
+  tx[method] = data => {
+    if(window.failStop && data[4]===0xe0 && data[8]===0){
+      window.failStop=false;
+      return Promise.reject(new DOMException('Write failed','NetworkError'));
+    }
+    return globalThis.writeRadio([...new Uint8Array(data)]);
+  };
   globalThis.queueRadio = value => {
     rx.value = new DataView(Uint8Array.from(value).buffer);
     rx.dispatchEvent(new Event('characteristicvaluechanged'));
@@ -297,30 +329,54 @@ try {
   await page.check('#phone-audio');
   await page.waitForFunction(()=>document.querySelector('#mirror-audio-note').textContent.includes('等待信号'));
   await fixture.send('audio-open');await fixture.send('phone-muted');
-  await fixture.send('audio-next');
+  if(!serial)await fixture.send('audio-compact');
+  if(shortOnly){
+    assert.equal(longRequests,1);
+    for(let i=0;i<6;i++)await fixture.send('audio-next');
+    const until=Date.now()+8000;
+    while(!shortRequests && Date.now()<until)await page.waitForTimeout(100);
+    assert.equal(shortRequests,1);
+    assert.equal(lostFrames,6);
+    assert.equal(stopCount,0);
+    await fixture.send('audio-short');
+    await fixture.send('phone-muted');
+    console.log('BLE 241 B truncated -> 177 B on the same carrier, PA6 still muted');
+  }
+  if(bleLoss){
+    await fixture.send('audio-next');
+    await page.waitForFunction(()=>document.querySelector('#mirror-audio-note').textContent.includes('1 帧'));
+    dropLong=true;
+    for(let i=0;i<2;i++)await fixture.send('audio-next');
+    const until=Date.now()+2500;
+    while(lostFrames<2 && Date.now()<until)await page.waitForTimeout(40);
+    dropLong=false;
+  }
+  if(!replay)await fixture.send('audio-next');
   const initialHellos=hellos;
   if(listenStress){
     streaming=true;dropDirectories=3;
     if(replay){
-      // Feed a saved ARM ADC/ADPCM capture at 25 Hz while the ARM instance
+      // Feed a saved ARM ADC/ADPCM capture at its native rate while the ARM instance
       // services live LCD/control traffic. Do not interleave partial replies.
       const capture=await readFile(process.env.K10_CAPTURE);
-      assert.equal(capture.length%177,0);
+      const width=capture[2]+8;
+      assert.equal(width,shortOnly?177:241);
+      assert.equal(capture.length%width,0);
       await page.evaluate(bytes=>{
-        const signal=Uint8Array.from(bytes);
+        const signal=Uint8Array.from(bytes),width=signal[2]+8;
         window.waitCapture=new Promise(resolve=>{
           let at=0;
           const timer=setInterval(()=>{
             if(window.controlTail)return;
-            const frame=signal.subarray(at,at+177);
+            const frame=signal.subarray(at,at+width);
             for(let n=0;n<frame.length;n+=20)window.queueRadio(frame.subarray(n,n+20));
-            at+=177;
+            at+=width;
             if(at===signal.length){clearInterval(timer);resolve();}
-          },40);
+          },width===241?70:40);
         });
       },[...capture]);
       await page.evaluate(()=>window.waitCapture);
-      packets=capture.length/177;
+      packets=capture.length/width;
     }else{
       // Unicorn may take longer than the on-air 40 ms. Wait for each
       // generated frame to keep the serial input queue bounded.
@@ -343,13 +399,25 @@ try {
     console.log({packets,hellos,initialHellos,startCount,stopCount,dropDirectories});
     assert.equal(stopCount,0,'screen timeout stopped active listening');
     assert.equal(hellos,initialHellos,'listening caused a reconnect');
-    assert.equal(startCount,1,'duplicate start');
+    assert.equal(startCount,shortOnly?2:1,'duplicate start');
     assert(packets>=170);
     assert(!diagnostics.includes('正在重连'));
+    assert.equal(dropDirectories,0);
     assert(await page.isChecked('#phone-audio'));
   }
   await page.waitForFunction(()=>document.querySelector('#mirror-audio-note').textContent.includes('正在收听'));
-  await fixture.send('audio-close');
+  if(bleLoss){
+    await page.waitForFunction(()=>document.querySelector('#mirror-audio-note').textContent.includes('缺失 2'));
+    assert.equal(lostFrames,2);
+    assert.equal(stopCount,0);
+    console.log('two truncated notifications survived');
+  }
+  if(!stopLoss && !noStopAck)await fixture.send('audio-close');
+  if(listenStress){
+    await page.waitForFunction(n=>document.querySelector('#mirror-audio-note').textContent.includes(n+' 帧'),packets);
+    console.log('final audio counts',await page.textContent('#mirror-audio-note'));
+  }
+  if(stopLoss)loseNextStop=true;
   if(flags.includes('--reconnect-listen')){
     await fixture.send('disconnect');
     await page.evaluate(()=>window.dropGatt());
@@ -373,23 +441,40 @@ try {
     console.log('idle probe lost, still connected');
   }
   if(noStopAck){
+    // Withhold incoming notifications, including every ACK for STOP.
+    // The firmware must still regain its speaker through lease expiry.
     blackhole=true;
+    discardStops=10;
     await page.uncheck('#phone-audio');
-    await page.waitForFunction(()=>document.body.dataset.link==='off',null,{timeout:8000});
+    await page.waitForTimeout(3600);
+    assert.equal(await page.getAttribute('body','data-link'),'on');
     const last=writes;
-    await page.waitForTimeout(2700);
-    assert.equal(writes,last);
+    await fixture.send('expire-monitor');
+    await page.waitForTimeout(2600);
+    assert.equal(writes,last,'sent a lease renewal during mute recovery');
+    blackhole=false;discardStops=0;
+    await page.waitForSelector('#phone-audio:enabled',{timeout:11000});
     assert.equal(hellos,initialHellos);
-    assert.equal(stopCount,1);
-    assert.match(await page.textContent('#diagnostics'),/已停止续期/);
-    assert.deepEqual(faults,[]);
-    console.log('STOP ACK and all status replies lost: no renewals, no reconnect');
+    assert(!await page.isChecked('#phone-audio'));
+    await fixture.send('speaker-restored');
+    await fixture.send('audio-close');
+    console.log('all STOP commands and replies lost: speaker restored without closing GATT');
   }else{
-  if(lostStop)dropStop=true;
-  await page.uncheck('#phone-audio');await page.waitForTimeout(lostStop?2900:420);await fixture.send('phone-stopped');
-  if(lostStop){assert.equal(droppedStop,1);assert.equal(hellos,initialHellos);assert.equal(stopCount,1);}
-  if(lostStart)assert(!dropStart);
-  if(listenStress||lostStop||lostStart)assert(!await page.isChecked('#phone-audio'));
+    if(lostStop)dropStop=true;
+    if(flags.includes('--write-failure'))await page.evaluate(()=>{window.failStop=true});
+    await page.uncheck('#phone-audio');
+    await page.waitForSelector('#phone-audio:enabled',{timeout:12000});
+    assert.equal(await page.getAttribute('body','data-link'),'on');
+    assert.equal(hellos,initialHellos+(flags.includes('--reconnect-listen')?1:0));
+    if(stopLoss){
+      assert(stopCount>=2);
+      await fixture.send('speaker-restored');await fixture.send('audio-close');
+    }
+    await fixture.send('phone-stopped');
+    if(lostStop){assert.equal(droppedStop,1);assert.equal(hellos,initialHellos);assert.equal(stopCount,1);}
+    if(lostStart)assert(!dropStart);
+    if(listenStress||lostStop||lostStart)assert(!await page.isChecked('#phone-audio'));
+  }
   console.log('phone audio and radio mute OK');
   const before=await page.locator('#screen').evaluate(c=>c.toDataURL());
   await page.click('#keypad [data-key="2"]');
@@ -410,6 +495,43 @@ try {
   await page.waitForTimeout(800);
   await fixture.send('settle');
   await page.waitForFunction(()=>document.querySelector('#vfo-a').textContent.includes('435.000'));
+  if(flags.includes('--live-short')){
+    assert.equal(longRequests,1);
+    await page.click('#audio-power');await page.waitForSelector('#audio-power:enabled');
+    await fixture.send('audio-open');await fixture.send('audio-compact');
+    dropLong=true;
+    for(let n=0;n<6;n++)await fixture.send('audio-next');
+    const until=Date.now()+12000;
+    while(!shortRequests && Date.now()<until)await page.waitForTimeout(100);
+    assert.equal(shortRequests,1);assert.equal(lostFrames,6);
+    await fixture.send('audio-short');await fixture.send('audio-next');
+    await page.waitForFunction(()=>document.querySelector('#audio-counts').textContent.includes('177 B'));
+    await page.click('#audio-power');await page.waitForSelector('#audio-power:enabled');
+    await fixture.send('phone-stopped');await fixture.send('audio-close');
+    assert.equal(hellos,initialHellos);
+    console.log('real-time 241 B to 177 B and stop OK');
+  }
+  if(liveLoss){
+    for(const fault of ['lost-command','lost-responses','write-failure','normal']){
+      await page.click('#audio-power');
+      await page.waitForSelector('#audio-power:enabled');
+      assert.match(await page.textContent('#audio-power'),/关闭接收音频/);
+      await fixture.send('audio-open');
+      for(let n=0;n<4;n++)await fixture.send('audio-next');
+      await page.waitForFunction(()=>document.querySelector('#audio-counts').textContent.includes('正在接收'));
+      if(fault==='lost-command')loseNextStop=true;
+      if(fault==='write-failure')await page.evaluate(()=>{window.failStop=true});
+      if(fault==='lost-responses')blockedAudioAcks=6;
+      await page.click('#audio-power');
+      await page.waitForFunction(()=>document.querySelector('#audio-power').textContent.includes('开启接收音频') &&
+        !document.querySelector('#audio-power').disabled,null,{timeout:11000});
+      blockedAudioAcks=0;
+      await fixture.send('phone-stopped');await fixture.send('audio-close');
+      assert.equal(await page.getAttribute('body','data-link'),'on');
+      assert.equal(hellos,initialHellos);
+      console.log('stopped live RX',fault,'and GATT stayed up');
+    }
+  }
   await page.selectOption('#tune-side','1');
   await page.fill('#tune-frequency','145.52500');
   await page.click('#tune-form [type=submit]');
@@ -442,7 +564,6 @@ try {
   await page.waitForFunction(()=>document.body.dataset.link==='off');
   assert.deepEqual(faults,[]);
   console.log(webusb?'WebUSB':serial?'Web Serial':'Web Bluetooth',variant,'OK');
-  }
 } catch(e){
   console.error(faults, await page.evaluate(()=>['radio-status','live-note','screen-note','channel-status','edit-status','settings-note','diagnostics'].map(i=>document.getElementById(i)?.textContent)));
   throw e;

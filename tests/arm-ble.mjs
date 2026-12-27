@@ -38,7 +38,7 @@ export function armBle(python, archive, variant, { legacy = false, install = fal
   }
   return {
     transport: {
-      kind: 'ble', protocolProfile: DEFAULT_K8_BLE_PROFILE, read: () => queue.read(),
+      kind: 'ble', payloadSize:mtu, protocolProfile: DEFAULT_K8_BLE_PROFILE, read: () => queue.read(),
       write,
       close: () => child.stdin.end(),
     },

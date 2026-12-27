@@ -4,9 +4,11 @@ import assert from 'node:assert/strict';
 import {encodeFrame,encodeMessage,FrameStreamParser} from '../docs/protocol/frame.mjs';
 const profile={direction:'response',wireMode:'plain',responseChecksum:'crc16-x25'};
 const frame=(cmd,body)=>encodeFrame(encodeMessage(cmd,body),profile);
-const audio=frame(0x07e6,new Uint8Array(165).fill(17));
+import {BrowserAudioSink,RadioAudio} from '../docs/core/audio.mjs';
+for(const payload of [165,229]){
+const audio=frame(0x07e6,new Uint8Array(payload).fill(17));
 for(const [page,length,version] of [[8,20,2],[0,132,1],[6,36,3]]){
-  test('recover LCD response length '+length+' after a truncated ADPCM notification',()=>{
+  test(audio.length+' B recover LCD response length '+length+' after a truncated ADPCM notification',()=>{
     const data=new Uint8Array(length);
     data.set([193,page,0,version]);
     const panel=frame(0x07d9,data);
@@ -22,6 +24,17 @@ for(const [page,length,version] of [[8,20,2],[0,132,1],[6,36,3]]){
     }
   });
 }
+for(const [id,len] of [[0x07e1,12],[0x07b1,96]]){
+  test(audio.length+' B recovers audio/status ACK '+id.toString(16),()=>{
+    const ack=frame(id,new Uint8Array(len));
+    for(let cut=1;cut<audio.length;cut++){
+      const parser=new FrameStreamParser(profile);
+      parser.push(audio.slice(0,cut));
+      assert.equal(parser.push(ack)[0]?.command,id,'cut '+cut);
+    }
+  });
+}
+}
 test('a broken LCD checksum cannot interrupt a valid audio frame',()=>{
   const nested=frame(0x07d9,new Uint8Array(20));
   nested[11]=2;
@@ -29,4 +42,24 @@ test('a broken LCD checksum cannot interrupt a valid audio frame',()=>{
   const parser=new FrameStreamParser(profile);
   const frames=parser.push(frame(0x07e6,body));
   assert.deepEqual(frames.map(x=>x.command),[0x07e6]);
+});
+
+test('gaps and squelch close preserve buffered samples, explicit stop clears playback',()=>{
+  const sink=new BrowserAudioSink();
+  let stopped=0;
+  sink.context={state:'running',currentTime:1,
+    createBuffer:(_,length)=>({getChannelData:()=>new Float32Array(length)}),
+    createBufferSource:()=>({connect(){},start(){},stop(){stopped++}})};
+  const rx=new RadioAudio({sink});
+  rx.start();
+  for(const sequence of [0,1,4]){
+    const body=new Uint8Array(229);
+    body[0]=sequence;
+    rx.feed(0x07e6,body);
+  }
+  rx.feed(0x07e2,new Uint8Array(12));
+  assert.equal(rx.lost,2);
+  assert.equal(stopped,0);
+  rx.stop();
+  assert.equal(stopped,3);
 });

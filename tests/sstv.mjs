@@ -14,7 +14,8 @@ vm.runInThisContext(await readFile(resolve(folder,'sstv.js'),'utf8'));
 const pw=process.env.K10_PLAYWRIGHT?await import(pathToFileURL(process.env.K10_PLAYWRIGHT)):await import('playwright');
 import {createServer} from 'node:http';
 const server=createServer(async(req,res)=>{
- const path=resolve(folder,'.'+(req.url==='/'?'/index.html':req.url));
+ const pathname=new URL(req.url,'http://localhost').pathname;
+ const path=resolve(folder,'.'+(pathname==='/'?'/index.html':pathname));
  if(!path.startsWith(folder+'/'))return res.writeHead(404).end();
  try{
   res.setHeader('content-type',({mjs:'text/javascript',js:'text/javascript',html:'text/html',css:'text/css',svg:'image/svg+xml'})[path.split('.').pop()]||'application/octet-stream');

@@ -275,11 +275,22 @@ for line in sys.stdin:
         reply = drain()
     elif item == "audio-open":
         reply = audio_open()
+    elif item == "audio-short":
+        assert int.from_bytes(board.uc.mem_read(STATE+14,2),"little") == 320
+        reply = b""
     elif item == "audio-compact":
         assert int.from_bytes(board.uc.mem_read(STATE+14,2),"little") == 448
         reply = b""
     elif item == "phone-muted":
         assert board.get(STATE+1) and board.get(STATE+26) and not board.gpio.registers["A"][20] & 64
+        reply = drain()
+    elif item == "expire-monitor":
+        for _ in range(565):
+            board.direct_tick()
+        reply = drain()
+    elif item == "speaker-restored":
+        assert not board.get(STATE+1) and not board.get(STATE+26)
+        assert board.gpio.registers["A"][20] & 64, "PA6 stayed muted during open RX"
         reply = drain()
     elif item == "phone-stopped":
         assert not board.get(STATE+1) and not board.get(STATE+26), "phone audio still active"
