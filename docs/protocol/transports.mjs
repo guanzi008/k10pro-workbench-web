@@ -517,17 +517,17 @@ export class WebBluetoothTransport {
     } catch (error) { scope.close(error); throw error; }
   }
   async read() { return this.queue.read(); }
-  async write(value) {
+  async write(value, {audioControl=false}={}) {
     assertOpen(this); const data = bytes(value).slice();
     if (this.profile.writeStrategy === 'whole-frame' && data.length > 512)
       throw new ProtocolError('BLE characteristic values cannot exceed 512 bytes', 'FRAME_TOO_LONG');
     // Replies can arrive before the platform write promise completes. Preserve
     // frame ordering and the APK's post-frame pacing across that race.
     const generation = this.connectionGeneration, scope = this.scope;
-    const operation = this.writeSequence.then(() => this._write(data, generation, scope));
+    const operation = this.writeSequence.then(() => this._write(data, generation, scope, audioControl));
     this.writeSequence = operation.catch(() => {}); return operation;
   }
-  async _write(data, generation, scope) {
+  async _write(data, generation, scope, audioControl) {
     const checkConnection = () => {
       assertOpen(this);
       if (generation !== this.connectionGeneration || this.scope !== scope) throw disconnected();
@@ -557,6 +557,13 @@ export class WebBluetoothTransport {
       if (interWriteDelayMs) await scope.wait(() => new Promise(resolve => setTimeout(resolve, interWriteDelayMs)));
       checkConnection();
     } catch (error) {
+      // OFF and its read-only verification fit in one ATT write. If the
+      // promise rejected while GATT is still connected, let the caller
+      // reconcile the radio state instead of closing the subscription.
+      if(audioControl && scope.active && this.device.gatt.connected &&
+          data.length<=this.profile.mtuPayload && ['NetworkError','OperationError'].includes(error.name)){
+        throw new ProtocolError('蓝牙音频控制写入未确认','AUDIO_WRITE_PENDING');
+      }
       // A failed value write may have had a partial effect. Do not continue a
       // queued stream after it, or silently change framing/packet boundaries.
       if (this.scope === scope) scope.close(error);

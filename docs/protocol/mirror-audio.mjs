@@ -14,13 +14,14 @@ export function bindMirrorAudio(button,note,log=()=>{}){
     button.disabled=!owner || !!busy || !!closing || button.dataset.wired==='true';
     if(!busy)button.checked=!!running;
     const audio=running?.audio;
-    const counts=audio?.received?' · '+audio.received+' 帧 · 缺失 '+audio.lost:'';
-    note.textContent=message ?? (audio ?
+    const counts=audio?.received?' · '+audio.received+' 帧 · 缺失 '+audio.lost+
+      (audio.missedMs?' · 采样缺失 '+audio.missedMs+' ms':''):'';
+    note.textContent=message ?? (owner?.unconfirmedAudio?'手台未确认停止，请再次点开关重试。':audio ?
       (audio.open?'正在收听':'等待信号')+' · 手台静音'+counts : '开启后手台静音');
   }
 
   async function command(session,op){
-    const flags=PHONE|(session.wired?0:0x80);
+    const flags=PHONE|(session.wired?0:session.longAudio?0xc0:0x80);
     const reply=await session.request(encodeMessage(LIVE.AUDIO,Uint8Array.of(op,op===1?flags:0)),
       LIVE.AUDIO+1, data=>data.length===12,{optional:true,replyMs:session.wired?1500:950});
     if(!reply)return null;
@@ -46,21 +47,7 @@ export function bindMirrorAudio(button,note,log=()=>{}){
     audio.stop();
     try{
       if(session.closed || !current.requested)return;
-      const state=await command(session,0) ?? await query(session);
-      if(state && !state.enabled)return;
-      if(state?.enabled && !state.muted)throw Error('手台已切换收音模式。');
-      // If no ACK can establish that the speaker was restored, stop all
-      // renewals, including LCD traffic. Let the firmware expire the lease.
-      const error=Error('无法确认手台已恢复扬声器，已停止续期。请稍后重新连接。');
-      error.code='MUTE_UNCONFIRMED';
-      throw error;
-    }catch(error){
-      if(!session.closed){
-        error.code='MUTE_UNCONFIRMED';
-        session.close(error);
-        session.onDisconnect(error);
-      }
-      throw error;
+      await session.stopReceiving(true,render);
     }finally{
       if(session.mirrorAudio===audio)session.mirrorAudio=null;
       log('本机收听结束 · 接收 '+totals.received+' 帧 · 缺失 '+totals.lost+' 帧');
@@ -79,9 +66,36 @@ export function bindMirrorAudio(button,note,log=()=>{}){
     const now=performance.now();
     const recent=now-(session.lastMirrorRequest??-Infinity)<1800;
     const flowing=now-(audio.lastFrameAt??-Infinity)<1500;
-    if(recent && (flowing || now-current.checkedAt<5000))return;
+    const checkDelivery=!session.wired && session.longAudio && !flowing && now-current.checkedAt>=1800;
+    if(!checkDelivery && recent && (flowing || now-current.checkedAt<5000))return;
     current.probing=true;
     try{
+      if(checkDelivery){
+        current.checkedAt=now;
+        let status;
+        try{status=await session.liveStatus();}catch(error){
+          if(session.closed || error.code!=='TIMEOUT')throw error;
+          return;
+        }
+        if(current!==running || busy || closing || session.mirrorTalking)return;
+        if(!status.audio){
+          current.requested=false;
+          await toggle(false,'手台已结束本机收听。');
+          return;
+        }
+        const previous=current.attempted;
+        current.attempted=status.attempted;
+        if(status.capturing && status.frameBytes===241 &&
+           (previous!==undefined || !audio.received) && ((status.attempted-(previous??0))&65535)>=4 &&
+           performance.now()-(audio.lastFrameAt??-Infinity)>1500){
+          session.longAudio=false;
+          const next=await command(session,1);
+          if(current!==running || busy || closing)return;
+          if(next && (!next.enabled || !next.muted))throw Error('短帧切换失败');
+          log(next?'未收到完整长帧，已切换到 177 B。':'已请求切换到 177 B，等待音频。');
+        }
+        return;
+      }
       if(!recent && (flowing || now-current.checkedAt<5000)){
         await session.renew();
         return;
@@ -107,12 +121,16 @@ export function bindMirrorAudio(button,note,log=()=>{}){
     await sink.unlock();
     if(sink.context.state!=='running')throw Error('浏览器未允许播放声音。');
     if(owner!==session || session.closed || closing || document.hidden)return;
+    if(session.stopTask)await session.stopTask;
+    if(session.unconfirmedAudio){await session.stopReceiving(true,render);return;}
     const state=await query(session);
     if(owner!==session || session.closed || closing || document.hidden)return;
     if(!state)throw Error('手台未返回收听能力，请稍后再试。');
     if(state.enabled && !state.muted)throw Error('请先关闭电台页的接收音频。');
     const audio=new RadioAudio({sink,onUpdate:()=>{if(running?.audio===audio && !busy)render()}});
     const current=running={session,audio,misses:0,requested:false};
+    session.lastAudio=0;
+    session.previousAttempt=undefined;
     session.mirrorAudio=audio;
     audio.start();
     try{
@@ -131,9 +149,10 @@ export function bindMirrorAudio(button,note,log=()=>{}){
   async function toggle(on,message){
     if(!owner || busy || closing)return;
     const session=owner;
+    if(session.mirrorTalking){render('请先松开 PTT。');return;}
     session.mirrorChanging=true;
     const task=busy=change(session,on);
-    render(on?'正在开启…':'正在关闭…');
+    render(on && !session.unconfirmedAudio?'正在开启…':'正在关闭…');
     try{await task;}catch(error){message=error.message;if(!session.closed)log(message);}
     finally{
       session.mirrorChanging=false;

@@ -185,7 +185,7 @@ async function connect(transportKind,retrying=false) {
       onAudio: (command, data) => { if (active === session) livePanel.onAudio(command, data); },
       onDisconnect: error => {
         if (active !== session) return;
-        const retry = error.code!=='MUTE_UNCONFIRMED' && !wired && !disconnecting && (retrying || opening !== operation);
+        const retry = !wired && !disconnecting && (retrying || opening !== operation);
         if(retry){
           resumeAudio=resumeAudio || session.audioActive;
           resumeMonitor=resumeMonitor || !!(session.mirrorAudio?.active && !session.mirrorChanging && !document.hidden);

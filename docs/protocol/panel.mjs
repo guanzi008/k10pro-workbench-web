@@ -263,7 +263,7 @@ export class Handset {
         this.ptt(false);
         if (!this.pendingUp) { await this.pause(200); continue; }
       }
-      if(this.session.mirrorChanging && !this.held && !this.pendingUp){await this.pause(40);continue;}
+      if((this.session.mirrorChanging || this.session.stoppingAudio || this.session.unconfirmedAudio) && !this.held && !this.pendingUp){await this.pause(40);continue;}
       if(this.frozen && !this.single && !this.held && !this.pendingUp){await this.pause(400);continue;}
       const single=this.single;this.single=false;
       let stroke;
@@ -322,7 +322,7 @@ export class Handset {
         try {await this.sample();} catch { /* A missed meter poll need not stop LCD updates. */ }
       }
       if (!this.pttDue) await this.pause(this.held ? Math.max(1,this.nextHold-performance.now())
-        : this.queue.length ? 15 : this.listening ? Math.max(this.session.mirrorAudio.open?850:450,this.interval||0) : this.interval||100);
+        : this.queue.length ? 15 : this.listening ? Math.max(this.session.mirrorAudio.open?1300:500,this.interval||0) : this.interval||100);
     }
   }
 

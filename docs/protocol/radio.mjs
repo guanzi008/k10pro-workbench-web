@@ -72,7 +72,10 @@ export class RadioSession {
     this.onAudio = onAudio;
     this.onDisconnect = onDisconnect;
     this.profile = transport.protocolProfile;
-    this.parser = new FrameStreamParser({ ...this.profile, direction: 'response',
+    // The 199-byte limit belongs to the radio's request ring. Replies
+    // may include a 241-byte ADPCM frame spread over several notifications.
+    this.parser = new FrameStreamParser({ ...this.profile,
+      ...(transport.kind==='ble'?{maxFrameLength:383}:{}), direction: 'response',
       onError: error => { this.lastFrameError = error; } });
     if (transport.kind === 'usb') transport.onReadGap = () => this.parser.reset();
     this.stream = new ReportStream(mode, onReport);
@@ -82,6 +85,9 @@ export class RadioSession {
     this.tail = Promise.resolve();
     this.closed = false;
     this.live = false;
+    this.audioActive=false;
+    this.audioEpoch=0;
+    this.lastAudio=0;
     void this.receive();
   }
 
@@ -91,7 +97,7 @@ export class RadioSession {
         const bytes = await this.transport.read();
         if (this.closed) return;
         if (!bytes) throw new Error('手台已断开');
-        if (this.mode !== 'stock' && !this.audioActive && !this.mirrorAudio) this.stream.push(bytes);
+        if (this.mode !== 'stock' && !this.audioActive && !this.mirrorAudio && !this.stoppingAudio) this.stream.push(bytes);
         for (const frame of this.parser.push(bytes)) {
           if (frame.command === STOCK_APRS && this.mode === 'stock') {
             const report = stockReport(frame.payload);
@@ -100,7 +106,11 @@ export class RadioSession {
             const mirror=this.mirrorAudio;
             const received=mirror.received;
             mirror.feed(frame.command, frame.payload);
-            if(mirror.received!==received)mirror.lastFrameAt=performance.now();
+            if(mirror.received!==received){
+              mirror.lastFrameAt=performance.now();
+              this.lastAudio=Date.now();
+              this.previousAttempt=undefined;
+            }
           } else if (this.live && (frame.command === LIVE.AUDIO_FRAME || frame.command === LIVE.AUDIO_STATUS)) {
             if (frame.command === LIVE.AUDIO_FRAME && [165,229].includes(frame.payload.length) && frame.payload[4] <= 88)
               {this.lastAudio = Date.now(); this.previousAttempt=undefined;}
@@ -148,6 +158,8 @@ export class RadioSession {
   async exchange(body, command, match = () => true, { optional = false, replyMs = 1200 } = {}) {
     if (this.closed) throw new Error('手台已断开');
     const frame = encodeFrame(body, this.profile);
+    const audioControl=!!(this.stoppingAudio && optional &&
+      (command===LIVE.AUDIO+1 || command===LIVE.STATUS+1));
     this.lastFrameError = null;
     let timer, probeTimer;
     const limit = new Promise((_, reject) => {
@@ -163,8 +175,9 @@ export class RadioSession {
       });
       const sent = Promise.resolve().then(async () => {
         try {
-          await this.writeFrame(frame);
+          await this.writeFrame(frame,audioControl);
         } catch (error) {
+          if(audioControl && error.code==='AUDIO_WRITE_PENDING')return;
           if (error.code!=='USB_OUT_INTERRUPTED' || this.transport.kind!=='usb') throw error;
           // A failed host transfer may have reached the radio. Only HELLO
           // and releasing the same PTT lease may be written again.
@@ -200,8 +213,8 @@ export class RadioSession {
     }
   }
 
-  async writeFrame(frame) {
-    if (!this.wired) return this.transport.write(frame);
+  async writeFrame(frame,audioControl=false) {
+    if (!this.wired) return this.transport.write(frame,{audioControl});
     for (let at = 0; at < frame.length;) {
       if (at) await new Promise(resolve => setTimeout(resolve, 5));
       if (this.closed) throw Error('手台已断开');
@@ -281,11 +294,15 @@ export class RadioSession {
     if (!reply) return null;
     const status = parseLiveStatus(reply.payload);
     this.canPauseReport = status.canPauseReport;
-    this.longAudio = status.longAudio && this.canPauseReport && this.transport.kind==='ble' && this.transport.payloadSize>=241;
+    // Web Bluetooth exposes notifications, but no negotiated ATT length.
+    // A frame may span notifications. Confirm actual delivery and downgrade
+    // on a live carrier if this receiver cannot deliver complete long frames.
+    this.longAudio = status.longAudio && this.canPauseReport && !this.wired &&
+      (this.transport.payloadSize==null || this.transport.payloadSize>=241);
     this.live = true;
     if (this.wired && !this.heartbeat) {
       this.heartbeat = setInterval(() => {
-        if (this.closed || !this.live || this.renewing) return;
+        if (this.closed || !this.live || this.renewing || this.stoppingAudio) return;
         this.renewing = true;
         this.renew().catch(error => {
           if (!this.closed) { this.close(error); this.onDisconnect(error); }
@@ -330,7 +347,7 @@ export class RadioSession {
     if (!reply) throw new ProtocolError('手台未返回实时状态，稍后重试', 'TIMEOUT');
     const state = parseLiveStatus(reply.payload);
     if (!state.audio) this.audioActive = false;
-    if (this.audioActive && this.longAudio && state.frameBytes===241 && Date.now()-this.lastAudio>2000) {
+    if (this.audioActive && !this.stoppingAudio && this.longAudio && state.frameBytes===241 && Date.now()-this.lastAudio>2000) {
       const last=this.previousAttempt;
       this.previousAttempt=state.attempted;
       if (state.capturing && (last!==undefined || !this.lastAudio) && ((state.attempted-(last??0))&65535)>=4) {
@@ -391,36 +408,104 @@ export class RadioSession {
     return reply ? parseShortwave(reply) : { present: false, available: false };
   }
 
-  async receiveAudio(on) {
-    this.requireLive();
-    if (on && this.transport.kind === 'ble' && this.mode !== 'stock' && !this.canPauseReport) throw new Error('接收音频需要选择原厂 APRS 上报模式');
-    this.stoppingAudio=!on;
-    // USB stays at 8 kHz. Only request long packets on capable BLE links.
-    const flags=this.canPauseReport && this.transport.kind==='ble' ? (this.longAudio?0xc0:0x80) : 0;
-    const command = op => this.request(encodeMessage(LIVE.AUDIO,
-      Uint8Array.of(op, op === 1 ? flags : 0)), LIVE.AUDIO + 1,
-      undefined, { optional: true, replyMs: 1800 });
-    const earlier = this.audioActive;
-    if (on) {
-      this.audioActive = true;
-      this.previousAttempt=undefined;
-      this.lastAudio = 0;
-    }
-    try {
-      let reply = await command(on ? 1 : 0);
-      for (let n = 0; on && reply?.payload[0] === 2 && reply.payload[4] === 1 && n < 4; n++) {
-        await new Promise(resolve => setTimeout(resolve, 220));
-        reply = await command(1);
+  // Both audio modes use the same firmware command and reply. Keep the
+  // complete stop/query sequence on one queue entry. No LCD or status poll
+  // may renew a muted receiver midway through the recovery interval.
+  async stopReceiving(phone=false, progress=()=>{}){
+    if(this.stopTask)return this.stopTask;
+    this.stoppingAudio=true;
+    this.audioActive=false;
+    this.audioEpoch++;
+    const task=this.run(async()=>{
+      const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+      const command=async op=>{
+        const reply=await this.exchange(encodeMessage(LIVE.AUDIO,Uint8Array.of(op,0)),
+          LIVE.AUDIO+1,p=>p.length===12 && p[0]===0 && (op!==0 || p[1]===0),
+          {optional:true,replyMs:this.wired?900:520});
+        if(!reply)return null;
+        return parseAudioControl(reply);
+      };
+      const status=async()=>{
+        const reply=await this.exchange(encodeMessage(LIVE.STATUS),LIVE.STATUS+1,
+          p=>p.length===96 && p[0]===1,{optional:true,replyMs:670});
+        return reply ? {enabled:parseLiveStatus(reply.payload).audio}:null;
+      };
+      const done=async()=>{
+        this.unconfirmedAudio=this.retryPhoneStop=false;
+        this.lastAudio=0;
+        this.previousAttempt=undefined;
+        await this.transport.audioPriority?.(false);
+        return {enabled:false,open:false};
+      };
+      for(let attempt=0;attempt<3;attempt++){
+        if(this.closed)throw Error('手台已断开');
+        // Only the explicit OFF operation is idempotent. Never replay
+        // an ambiguous start, PTT, key press, tune or configuration write.
+        if(await command(0))return done();
+        if(attempt===0){
+          const state=await command(2);
+          if(state && !state.enabled)return done();
+        }
+        if(attempt<2){
+          progress('正在重新确认停止收音…');
+          await wait(90+attempt*110);
+        }
       }
-      if (!reply && !(on && this.lastAudio)) reply = await command(2);
-      if (!reply && !(on && this.lastAudio)) throw new ProtocolError('无法确认收音状态，请重试', 'TIMEOUT');
-      const result = reply ? parseAudioControl(reply) : { enabled: true, open: true };
-      if (result.enabled !== on) throw new ProtocolError('手台收音状态未改变', 'RADIO_BUSY');
-      this.audioActive = on;
-      await this.transport.audioPriority?.(on);
+      let report=await status();
+      if(report && !report.enabled)return done();
+      if(phone || this.wired){
+        progress('已停止播放，等待手台恢复扬声器…');
+        // Firmware expires a phone/USB audio lease after 550 ticks.
+        // Keep GATT and its subscription open but send no renewal.
+        await wait(5800);
+        if(this.closed)throw Error('手台已断开');
+        report=await status();
+        if(report && !report.enabled)return done();
+      }
+      if(await command(0))return done();
+      this.retryPhoneStop=phone;
+      this.unconfirmedAudio=true;
+      throw new ProtocolError('已停止本机播放，手台尚未确认。请点「重试关闭」。','AUDIO_STOP_PENDING');
+    });
+    this.stopTask=task;
+    try{return await task;}
+    finally{this.stoppingAudio=false;this.stopTask=null;}
+  }
+
+  async receiveAudio(on,progress) {
+    this.requireLive();
+    if(!on)return this.stopReceiving(!!this.mirrorAudio || !!this.retryPhoneStop,progress);
+    if(this.stopTask)await this.stopTask;
+    if(this.unconfirmedAudio)throw Error('请先重试关闭收音。');
+    if(this.transport.kind==='ble' && this.mode!=='stock' && !this.canPauseReport)
+      throw Error('接收音频需要选择原厂 APRS 上报模式');
+    const epoch=++this.audioEpoch;
+    const flags=this.canPauseReport && !this.wired ? (this.longAudio?0xc0:0x80) : 0;
+    const command=op=>this.request(encodeMessage(LIVE.AUDIO,Uint8Array.of(op,op===1?flags:0)),
+      LIVE.AUDIO+1,p=>p.length===12,{optional:true,replyMs:1800});
+    this.audioActive=true;
+    this.previousAttempt=undefined;
+    this.lastAudio=0;
+    try{
+      let reply=await command(1);
+      for(let n=0;reply?.payload[0]===2 && reply.payload[4]===1 && n<4;n++){
+        await new Promise(resolve=>setTimeout(resolve,220));
+        if(this.audioEpoch!==epoch)return {enabled:false};
+        reply=await command(1);
+      }
+      if(this.audioEpoch!==epoch)return {enabled:false};
+      if(!reply && !this.lastAudio)reply=await command(2);
+      if(this.audioEpoch!==epoch)return {enabled:false};
+      if(!reply && !this.lastAudio)throw new ProtocolError('无法确认收音状态，请重试','TIMEOUT');
+      const result=reply?parseAudioControl(reply):{enabled:true,open:true};
+      if(!result.enabled)throw new ProtocolError('手台收音状态未改变','RADIO_BUSY');
+      await this.transport.audioPriority?.(true);
       return result;
-    } catch (error) {
-      this.audioActive = earlier;
+    }catch(error){
+      if(this.audioEpoch===epoch){
+        this.audioActive=false;
+        if(!this.closed && error.code==='TIMEOUT')await this.stopReceiving(false);
+      }
       throw error;
     }
   }

@@ -28,25 +28,28 @@ export function bindLivePanel(el, showStatus) {
   });
 
   function renderAudio() {
-    audioPower.textContent = audio.active ? '关闭接收音频' : '开启接收音频';
+    const pendingStop=session?.unconfirmedAudio;
+    audioPower.textContent = session?.stoppingAudio ? '正在关闭…' : pendingStop ? '重试关闭' :
+      audio.active ? '关闭接收音频' : '开启接收音频';
     const needsStock = session && !session.canPauseReport && session.mode !== 'stock';
-    audioPower.disabled = audioPending || !session?.live || needsStock || shortwave;
+    audioPower.disabled = audioPending || !!session?.stoppingAudio || !session?.live || (!audio.active && !pendingStop && (needsStock || shortwave));
     audioRecord.disabled = audioPending || !audio.active;
     audioRecord.textContent = audio.manual ? '结束录音' : '手动录音';
     const activeTransport=session?.wired?'USB':session?.longAudio?'蓝牙 241 B':'蓝牙 177 B';
     el('audio-counts').textContent = audio.active ?
       `${audio.open ? '正在接收' : '等待静噪打开'} · ${activeTransport} · ${audio.received} 帧 · 缺失 ${audio.lost} 帧 · 采样缺失 ${audio.missedMs} ms` : '';
-    el('audio-note').textContent = needsStock ? '请更新工作台固件，或选择原厂 APRS 上报模式。' :
+    el('audio-note').textContent = pendingStop ? '手台尚未确认停止，请重试关闭。' : needsStock ? '请更新工作台固件，或选择原厂 APRS 上报模式。' :
       audio.active ? audio.autoRecord ? '收到来话时自动保存录音。' : '已开启接收音频。' :
       session?.canPauseReport && session.transport.kind === 'ble' ? '收音时暂停 KISS 或 GPS 上报，关闭后恢复。' : '';
     const capture=el('receive-sstv');
     capture.disabled=audioPower.disabled;
-    capture.textContent=audio.active && el('audio-sstv').checked?'停止接收':'开始收图';
+    capture.textContent=session?.stoppingAudio?'正在关闭…':pendingStop?'重试关闭':audio.active && el('audio-sstv').checked?'停止接收':'开始收图';
     el('receive-note').textContent=el('audio-counts').textContent || (session?.live ? el('audio-note').textContent || '选好频率后即可收图。' : '无需连接即可从 WAV 解码。实时收图请先连接工作台版手台。');
     el('sw-form').querySelector('[type="submit"]').disabled = audio.active || audioPending || !session?.live;
   }
 
   el('receive-sstv').onclick=()=>{
+    if(session?.unconfirmedAudio){audioPower.click();return;}
     if(!el('audio-sstv').checked){el('audio-sstv').click();if(audio.active){renderAudio();return;}}
     audioPower.click();
   };
@@ -220,7 +223,7 @@ export function bindLivePanel(el, showStatus) {
     const target = session;
     if (!target || updating === target || shuttingDown || switching) return;
     if (!target.identity || target.locked || target.configBusy || target.panelActive) return;
-    if (audioTransition) return;
+    if (audioTransition || target.stoppingAudio || target.unconfirmedAudio) return;
     if (!initial && audio.active && Date.now()-target.lastAudio<2000) {
       if (manualTune && keep) {
         try {await target.keepTuning()} catch(error) {if(session===target)showStatus(liveNote,error.message,true)}
@@ -240,7 +243,7 @@ export function bindLivePanel(el, showStatus) {
       }
       if (audio.active && !initial && !pollAudio) return;
       const state = target.live ? await target.liveStatus() : await target.detectLive();
-      if (session !== target) return;
+      if (session !== target || audioTransition || target.stoppingAudio) return;
       if (!state) {
         showStatus(liveNote, idlePrompt());
         el('refresh-live').hidden = false;
@@ -257,6 +260,7 @@ export function bindLivePanel(el, showStatus) {
     }
   }
 
+  addEventListener('k10-stop-settled',renderAudio);
   function startPolling(resumeAudio=false) {
     const target = session;
     let count = 0;
@@ -300,7 +304,7 @@ export function bindLivePanel(el, showStatus) {
     shuttingDown = true;
     clearTimeout(polling);
     try {
-      if (audio.active || audioPending) await target.receiveAudio(false);
+      if (audio.active || audioPending || target.unconfirmedAudio) await target.receiveAudio(false);
       if (shortwave) await target.shortwave('stop');
       if (manualTune || satTuning || wasTracking || snapshot?.control === 1) await stopTuning(target);
     } finally {
@@ -385,9 +389,9 @@ export function bindLivePanel(el, showStatus) {
 
   audioPower.addEventListener('click', async () => {
     const target = session;
-    if (!target || audioPending) return;
+    if (!target || audioPending || target.stoppingAudio) return;
     if (target.configBusy || target.panelActive) {showStatus(liveNote,'请等待设置读写完成。',true);return;}
-    const on = !audio.active;
+    const on = !audio.active && !target.unconfirmedAudio;
     audioPending = audioTransition = true;
     renderAudio();
     try {
@@ -401,20 +405,26 @@ export function bindLivePanel(el, showStatus) {
         if(session!==target)return;
         audio.start();
       }
-      await target.receiveAudio(on);
-      if (!on) {
-        audio.stop();
-      }
+      // Stop the output, recording and decoder immediately. Keep the
+      // session alive until the receiver's own state has been verified.
+      if(!on)audio.stop();
+      const pending=target.receiveAudio(on,text=>{
+        if(session===target){el('audio-note').textContent=text;el('receive-note').textContent=text;}
+      });
+      renderAudio();
+      await pending;
+      if(target!==session)return;
       showStatus(el('audio-note'), on ? '已开启，等待来话。' : '接收音频已关闭。');
     } catch (error) {
-      if (on || target.closed) {
-        audio.stop();
-      }
+      if(target!==session)return;
+      audio.stop();
       showStatus(el('audio-note'), error.message, true);
       showStatus(liveNote, error.message, true);
     } finally {
-      audioPending = audioTransition = false;
-      renderAudio();
+      if(session===target){
+        audioPending = audioTransition = false;
+        renderAudio();
+      }
     }
   });
   globalThis.addEventListener('k10-background',()=>{audio.finishRecording()});
@@ -482,7 +492,7 @@ export function bindLivePanel(el, showStatus) {
       el('tune-form').querySelector('[type="submit"]').disabled = enabled || shortwave || !session?.live;
     },
     canTrack: () => Boolean(session?.live && !shortwave && !shuttingDown),
-    safeToEdit: () => !session?.panelActive && !manualRequest && !switching && !audio.active && !audioPending && !shortwave && !manualTune && !satTuning,
+    safeToEdit: () => !session?.stoppingAudio && !session?.unconfirmedAudio && !session?.panelActive && !manualRequest && !switching && !audio.active && !audioPending && !shortwave && !manualTune && !satTuning,
     enterTracking,
   };
 }

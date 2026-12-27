@@ -88,7 +88,7 @@ export function bindHandset(el, status, live, log) {
     btn.type='button';btn.disabled=true;btn.textContent=bit===18?'PTT':name;btn.dataset.key=bit;
     btn.oncontextmenu=e=>e.preventDefault();
     btn.onpointerdown=e=>{
-      if(!panel?.ready || panel.frozen || session.mirrorChanging || e.button!==0 || pressed || leaving)return;
+      if(!panel?.ready || panel.frozen || session.mirrorChanging || session.unconfirmedAudio || e.button!==0 || pressed || leaving)return;
       btn.setPointerCapture(e.pointerId);
       pressed={id:e.pointerId,start:performance.now(),bit,button:btn};
       btn.classList.add('pressed');
@@ -96,7 +96,7 @@ export function bindHandset(el, status, live, log) {
     };
     btn.onpointerup=e=>release(e,false);
     btn.onpointercancel=btn.onlostpointercapture=e=>release(e);
-    btn.onclick=e=>{if(e.detail===0 && bit!==18 && !pressed)panel?.press(bit,false)};
+    btn.onclick=e=>{if(e.detail===0 && bit!==18 && !pressed && !session?.unconfirmedAudio)panel?.press(bit,false)};
     keys.append(btn);
   }
   function stop() {
@@ -110,6 +110,7 @@ export function bindHandset(el, status, live, log) {
       if(panel===old)panel=null;
       await monitor.stop();
       owner.panelActive=false;
+      if(owner===session)dispatchEvent(new Event('k10-stop-settled'));
       reset();
       retry.hidden=false;
       retry.disabled=false;
@@ -153,7 +154,7 @@ export function bindHandset(el, status, live, log) {
   addEventListener('blur',()=>release());
   addEventListener('pagehide',()=>release());
   addEventListener('keydown',e=>{
-    if(e.code!=='Space'||!visible()||!panel?.ready||e.repeat||pressed||panel.frozen||session.mirrorChanging||
+    if(e.code!=='Space'||!visible()||!panel?.ready||e.repeat||pressed||panel.frozen||session.mirrorChanging||session.unconfirmedAudio||
       e.target.closest('input,select,button,textarea,summary,dialog,[contenteditable]'))return;
     e.preventDefault();
     const button=keys.querySelector('[data-key="18"]');
