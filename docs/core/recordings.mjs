@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 const LIMIT = 12;
 
-export function openRecordings() {
+export function openRecordings(name='k10-workbench-audio') {
   return new Promise(resolve => {
     if (!globalThis.indexedDB) { resolve(null); return; }
-    const request = globalThis.indexedDB.open('k10-workbench-audio', 1);
+    const request = globalThis.indexedDB.open(name, 1);
     request.onupgradeneeded = () => request.result.createObjectStore('clips', { keyPath: 'id' });
     request.onsuccess = () => resolve(request.result);
     request.onerror = request.onblocked = () => resolve(null);

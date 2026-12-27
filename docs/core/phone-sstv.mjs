@@ -41,6 +41,7 @@ export function wavePcm(buffer) {
   return pcm;
 }
 
+import {openRecordings,recentRecordings} from './recordings.mjs';
 export function phoneSstv(el, showStatus, mobile) {
   const card=el('sstv-card'), result=el('sstv-result'), canvas=el('sstv-canvas');
   const note=el('sstv-note'), toggle=el('audio-sstv'), save=el('sstv-save'), gallery=el('sstv-gallery');
@@ -86,6 +87,21 @@ export function phoneSstv(el, showStatus, mobile) {
     image.toBlob(blob=>{ if(blob) mobile.withFile('save-media',blob,'K10-SSTV-'+Date.now()+'.png')
       .catch(e=>status(e.message,true)); });
   };
+  void openRecordings('k10-workbench-sstv').then(recentRecordings).then(items=>{
+    for(const item of items){
+      if(gallery.children.length>=12)break;
+      const thumb=document.createElement('button');
+      thumb.className='secondary';
+      thumb.textContent=new Date(Number(item.name.slice(9,-4))).toLocaleString('zh-CN');
+      thumb.onclick=async()=>{
+        const bmp=await createImageBitmap(item.blob);
+        const tmp=document.createElement('canvas'); tmp.width=bmp.width;tmp.height=bmp.height;
+        const ctx=tmp.getContext('2d');ctx.drawImage(bmp,0,0);bmp.close();
+        selected=ctx.getImageData(0,0,tmp.width,tmp.height);show(selected,thumb.textContent,true);
+      };
+      gallery.append(thumb);
+    }
+  });
   const decoder=()=>new globalThis.sstv.PhoneDecoder(preview,el('sstv-modes').value==='sat');
   function finish() {
     clearTimeout(idle);

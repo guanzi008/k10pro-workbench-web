@@ -1,0 +1,199 @@
+/* SPDX-License-Identifier: MIT */
+:root{color-scheme:dark;--bg:#0c1119;--panel:#151d29;--line:#293546;--accent:#77b5ff;--muted:#96a9c2;--ink:#e4edf9;--button:#202c3b;--blue:#2478e7;font:15px/1.55 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink)}
+body{min-height:100dvh;background:var(--bg)}
+.wrap{max-width:1152px;padding-inline:clamp(12px,3.3vw,36px)}
+.top{background:#111923;color:var(--ink);border-bottom:1px solid var(--line)}
+.masthead{display:flex;gap:18px;justify-content:flex-start;min-height:78px}
+.brand{display:flex;align-items:center;gap:7px;white-space:nowrap;font-weight:700;font-size:21px;letter-spacing:0;margin:0}
+.brand img{margin-right:5px}.brand span{color:var(--ink);font-weight:650;margin:0}
+.brand small,.micro b{font:600 11px/1.6 ui-monospace,monospace;border:1px solid #314562;border-radius:5px;color:#99bde7;padding:0 6px;letter-spacing:.06em}
+.brand small{margin-left:3px}
+#link{margin-left:auto;white-space:nowrap;color:#b2c2d7;font-size:14px}
+#link::before{display:inline-block;content:"";border-radius:50%;width:8px;height:8px;background:#7a8a9f;margin:0 9px 1px 0}
+[data-link=on] #link::before{background:#41db9f;box-shadow:0 0 10px #19ec8970}
+[data-link=pending] #link::before{background:#ffb459}
+.masthead .connect-actions:has(button){margin:0;gap:10px}
+button,button.secondary,.links a,input,select,dialog{border-radius:9px}
+button{font-size:14px;font-weight:570;min-height:39px;line-height:1.4;background:var(--blue);border-color:#3f8ff1;transition:background .14s ease,border-color .14s ease}
+button.secondary,.links a{background:var(--button);border:1px solid #354355;color:#dce8f9}
+button:hover:enabled,.links a:hover{filter:brightness(1.13)}
+button:disabled{opacity:.5}
+button:active:enabled{transform:translateY(1px)}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.connect-actions button{display:inline-flex;gap:7px;align-items:center;justify-content:center;padding:8px 16px}
+.connect-actions svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.top .radio-nav{position:static;display:grid;grid-template-columns:repeat(8,1fr);background:none;margin:0;padding:0;gap:0;border-top:1px solid var(--line)}
+.top .radio-nav button{font-size:16px;min-height:51px;border-radius:0;font-weight:550;color:var(--muted);border-bottom:3px solid transparent;background:none;min-width:0}
+.top .radio-nav button[aria-pressed=true]{color:var(--accent);background:#172233;border-bottom-color:#4c9aff}
+.top .radio-nav button:hover{background:#192536;color:#c3dafe}
+body main.wrap{max-width:1152px;padding-block:20px 26px}
+.subline,.toolrow,.meters,#screen-foot,.maptools{display:flex;align-items:center;gap:9px;justify-content:space-between}
+.subline{margin-bottom:17px}
+.subnav{border-radius:10px;background:#141d29;padding:4px;display:flex;gap:3px;border:1px solid var(--line)}
+.subnav button{font-size:14px;padding:6px 17px;min-height:32px;background:none;border:none;color:#9eb0c6;border-radius:6px}
+.subnav button[aria-pressed=true]{background:#2a394d;color:#f1f7ff}
+button.text-link{background:none;color:var(--accent);border:0}
+#setup{display:flex;align-items:center;gap:8px;white-space:nowrap;font-weight:500}
+#setup::before{content:"";width:16px;height:16px;background:linear-gradient(currentColor,currentColor) 0 4px/100% 1px,linear-gradient(currentColor,currentColor) 0 11px/100% 1px,radial-gradient(circle at 70% 4.5px,currentColor 2px,transparent 2.5px),radial-gradient(circle at 30% 11.5px,currentColor 2px,transparent 2.5px);background-repeat:no-repeat}
+#alerts{padding:11px 16px;margin-bottom:12px;border:1px solid #624732;background:#332823;color:#ffcb97;border-radius:9px;overflow-wrap:anywhere;font-size:14px}
+.card,.instrument,.routing,#logs,dialog{background:var(--panel);border:1px solid var(--line);color:var(--ink);box-shadow:none;border-radius:15px}
+.card,.instrument{padding:clamp(14px,2vw,22px)}
+.card{margin-bottom:16px}
+h2{font-size:17px;font-weight:640}
+#handset{border:none;padding:0;background:none}
+.remote-body{display:grid;grid-template-columns:1.15fr 1fr;align-items:stretch;gap:18px;max-width:none}
+.instrument{min-width:0;display:flex;flex-direction:column}
+.instrument .section-head{margin-bottom:16px}
+.instrument h2{display:flex;align-items:center;gap:9px}
+.instrument i{width:4px;height:16px;border-radius:3px;background:#489bff;display:block}
+.micro,.meters{font:13px/1.6 ui-monospace,Menlo,monospace;color:#9cb1cb}
+.micro b{margin-left:3px}
+.display{position:relative;border:1px solid #344359;border-radius:10px;overflow:hidden;background:#070e17}
+.display #screen{display:block;width:100%;height:auto;aspect-ratio:2;border:none;background:#070e17;border-radius:0;image-rendering:pixelated}
+#empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:7px;background:radial-gradient(ellipse at center,#152f4a66,transparent 70%),linear-gradient(#5473940d 1px,transparent 1px),linear-gradient(90deg,#5473940d 1px,transparent 1px);background-size:auto,24px 24px,24px 24px;color:var(--muted);font-size:13px}
+#empty strong{font-size:18px;font-weight:580;color:#d3e4f9}
+#empty svg{color:#67abff;margin-bottom:4px}
+.meters{margin:12px 0 16px;font-size:12px;flex-wrap:wrap}
+.toolrow{margin-top:auto;gap:8px}
+.toolrow>*{flex:auto;min-width:0}
+.toolrow button,.toolrow select{font-size:14px;min-height:38px;padding:6px 8px}
+.toolrow button[aria-pressed=true]{color:#95caff;background:#203d61;border-color:#3c7bc8}
+#keypad{display:grid;grid-template-columns:.91fr repeat(4,minmax(0,1fr));grid-template-rows:repeat(5,minmax(44px,1fr));gap:9px;flex:1}
+#keypad button{background:#223043;border:1px solid #344358;box-shadow:inset 0 -2px 0 #11192477;min-width:0;font-weight:630;font-size:15px;min-height:46px;color:#e4ecf7;border-radius:10px}
+#keypad button:disabled{opacity:1;color:#a9b9ce;background:#1c2736;border-color:#2c3a4d}
+#keypad [data-key="18"]{grid-area:1/1/3/2;background:#216fcf;border-color:#4096fd;color:white;font-size:17px;letter-spacing:.03em}
+#keypad [data-key="18"]:disabled{background:#1c3b5c;color:#89b8ef;border-color:#31567e}
+#keypad [data-key="0"]{grid-area:3/1}
+#keypad [data-key="1"]{grid-area:4/1}
+#keypad [data-key="19"]{grid-area:5/1}
+#keypad [data-key="20"]{grid-area:1/2}
+#keypad [data-key="21"]{grid-area:1/3}
+#keypad [data-key="22"]{grid-area:1/4/2/6}
+#keypad button:is([data-key="0"],[data-key="1"],[data-key="19"]){font-weight:500;font-size:13px}
+#keypad button:nth-child(n+9):nth-child(-n+20){font-size:19px}
+#keypad button.pressed{background:#2261aa;color:white;border-color:#589eff}
+#keypad[data-tx=true] [data-key="18"]{background:#b64240;border-color:#f9857d}
+#screen-foot{min-height:24px;margin-top:12px;gap:6px;font-size:13px;color:var(--muted)}
+#handset #screen-note{margin:0;text-align:left;min-height:0}
+#mirror-retry{width:auto;margin:0;min-height:24px;white-space:nowrap}
+.routing{display:grid;grid-template-columns:1.15fr 1fr;gap:0;margin-top:16px;padding:18px 0}
+.routing label{display:flex;align-items:center;gap:13px;padding-inline:24px;margin:0;font-size:15px}
+.routing label+label{border-left:1px solid var(--line)}
+.routing small{display:block;margin:2px 0 0;font-size:13px}
+.routing input[type=checkbox]{appearance:none;min-height:24px;height:24px;flex:none;width:43px;border:1px solid #46566d;background:#303e51;border-radius:16px;position:relative;padding:0;margin:0}
+.routing input:before{content:"";position:absolute;top:3px;left:3px;border-radius:50%;background:#d7e3f4;width:16px;height:16px;transition:left .16s}
+.routing input:checked{background:var(--blue);border-color:#70abf8}
+.routing input:checked:before{left:22px;background:white}
+.routing input:disabled{opacity:.65}
+#logs{border-radius:10px;padding:3px 17px;color:#c2d0e4}
+#logs summary{cursor:pointer;white-space:nowrap;font-size:14px;overflow:hidden;text-overflow:ellipsis;line-height:28px}
+#log-count{font-size:12px;color:var(--muted);padding:1px 6px;background:var(--button);border-radius:5px}
+#last-log{font-size:12px;margin-left:20px;color:var(--muted)}
+#diagnostics{margin:10px 0 15px;color:#acc5e2}
+footer{display:flex;align-items:center;gap:10px;color:#7c90ab;font-size:12px;padding:21px 2px}
+a,footer a,.subpanel summary,.text-link{color:var(--accent)}
+footer a{margin-left:auto;text-decoration:none}
+label,.status,summary{color:#cbd8e9}
+input,select,textarea{color:var(--ink);background:#0f1722;border-color:#38485f;min-width:0;accent-color:#3b91ff}
+input[type=checkbox]{width:18px;height:18px;min-height:0;flex:none}
+dialog .buttons,th,#channel-rows tr{background:#182334}
+[data-error=true],.status[data-error=true],.hint[data-error=true]{color:#ff9b91}
+.status{border-color:#4a8dd6;margin-block:10px}
+#connection,.connection #radio-status{display:block;max-width:none}
+#ble-settings{margin-top:16px}
+#live-radio .live-lcd{color:#e2efff;background:#081421;border:1px solid #385573}
+#live-radio .vfo-line[data-selected=true]{background:#173153;color:#a5d0ff}
+.vfo-line small,.live-lcd .lcd-status{color:#adc0d8}
+.vfo-line + .vfo-line{border-color:#315174}
+#map{height:clamp(320px,55dvh,620px);border-radius:11px;isolation:isolate;background:#202f42;z-index:0}
+.maptools{flex-wrap:wrap;justify-content:start}
+#map button,#map a{color:#204169}
+#map-note{margin:11px 0 0}
+#map .leaflet-tooltip{background:#132339;color:white;border:0;font:600 13px system-ui}
+#map .leaflet-tooltip::before{border-top-color:#132339}
+#installer{display:block;width:100%;height:calc(100dvh - 218px);min-height:330px;border:none;outline:none;border-radius:12px;margin-bottom:14px}
+#sstv-canvas{display:block;width:min(100%,620px);margin:10px auto 14px;image-rendering:pixelated}
+#sstv-gallery{margin-top:10px}
+#sstv-result{scroll-margin-top:14px}
+#recordings audio{max-width:100%}
+#channel-editor .buttons{background:var(--panel)}
+#sat-guide{color:var(--muted)}
+#sat-sky{background:#e4eff9;border-radius:12px}
+@media(max-width:850px){
+  .remote-body{grid-template-columns:1fr 1fr;gap:12px}
+  .instrument{padding:14px}
+  #keypad{gap:6px}
+  #keypad button{font-size:13px;min-height:40px}
+  .toolrow{gap:5px}
+  .toolrow button,.toolrow select{font-size:12px;padding:5px}
+  .routing label{padding-inline:15px}
+  .brand{font-size:18px}
+  .masthead{gap:10px}
+}
+@media(max-width:730px){
+  body main.wrap{padding-block:12px}
+  .masthead{flex-wrap:wrap;min-height:0;padding-block:13px;row-gap:12px}
+  .brand img{width:29px;height:29px;margin-right:2px}
+  .brand small{font-size:10px;padding:0 4px}
+  .masthead .connect-actions{width:100%;display:grid;grid-template-columns:1fr 1fr}
+  .masthead .connect-actions:has(#ble[hidden]){grid-template-columns:1fr}
+  .masthead #disconnect{min-height:33px;padding-block:5px}
+  #link{font-size:13px}
+  .top .wrap{padding-inline:14px}
+  .top .radio-nav{margin-inline:-14px;padding:0 2px}
+  .top .radio-nav button{font-size:clamp(12px,3.75vw,15px);min-height:44px}
+  .subline{margin-bottom:12px}
+  .subnav{gap:1px;padding:3px}
+  .subnav button{font-size:13px;padding:6px 9px}
+  #setup{font-size:13px;padding:5px;gap:4px}
+  .remote-body,.routing{grid-template-columns:100%}
+  .routing{padding:0;margin-top:12px}
+  .routing label{padding:11px 16px}
+  .routing label+label{border:0;border-top:1px solid var(--line)}
+  .instrument .section-head{margin-bottom:11px}
+  .instrument h2{font-size:15px}
+  .instrument i{height:14px}
+  .micro{font-size:12px}
+  .meters{margin:8px 0 10px}
+  #empty{gap:3px;font-size:12px}
+  #empty strong{font-size:16px}
+  #empty svg{height:43px}
+  #keypad{gap:7px}
+  #keypad button{font-size:14px}
+  #keypad [data-key="18"]{font-size:15px}
+  #keypad button:nth-child(n+9):nth-child(-n+20){font-size:17px}
+  #installer{height:calc(100dvh - 180px)}
+  .maptools{gap:6px}
+  .maptools button,.maptools select{font-size:13px;padding-inline:8px}
+  .section-head{gap:9px}
+  #live-radio .section-head #live-title{display:block}
+  [data-link=on] #live-radio .section-head{float:none}
+  #last-log{margin-left:8px}
+}
+@media(max-width:459px){
+  #disconnect{width:100%}
+  .subline{gap:2px}
+  #setup::before{display:none}
+  .brand{font-size:17px;gap:5px}
+}
+@media(max-width:370px){
+  .subnav button{font-size:12px;padding:5px 6px}
+  #setup{font-size:12px;padding:3px}
+  .instrument{padding:10px}
+  .toolrow button,.toolrow select{font-size:12px;padding:3px}
+  #keypad button,#keypad button:is([data-key="0"],[data-key="1"],[data-key="19"]){font-size:12px}
+  #keypad{gap:5px}
+  #link{font-size:12px}
+  .brand small{display:none}
+  .maptools button,.maptools select{font-size:12px;padding-inline:6px}
+}
+@media(max-height:510px) and (min-width:620px){
+  .remote-body{grid-template-columns:1fr 1fr}
+  #installer{height:75dvh}
+}
+
+body[data-page=fw] #installer,body[data-page=slots] #installer{height:calc(100dvh - 150px)}
+@media(max-width:730px){body[data-page=fw] #installer,body[data-page=slots] #installer{height:calc(100dvh - 112px)}}
+@media(min-width:731px){.remote-body .instrument{min-height:345px}#empty{gap:10px}}
+#settings-fields input[type=checkbox],.option-row input[type=checkbox]{width:17px}
+[data-link=on] #radio-status{max-width:none}

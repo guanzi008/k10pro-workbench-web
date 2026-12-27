@@ -107,6 +107,7 @@ export class Handset {
     }
     this.notice = '';
     this.queue.push({key, held});
+    this.wake?.();
   }
 
   async query(page, key, flag, replyMs) {
@@ -247,6 +248,8 @@ export class Handset {
         this.ptt(false);
         if (!this.pendingUp) { await this.pause(200); continue; }
       }
+      if(this.frozen && !this.single && !this.held && !this.pendingUp){await this.pause(400);continue;}
+      const single=this.single;this.single=false;
       let stroke;
       if (this.pttDue) {
         const op = this.pendingUp ? UP : this.sentDown ? KEEP : DOWN;
@@ -289,9 +292,14 @@ export class Handset {
         changed = true;
       }
       this.ready = true;
-      if (changed || (stroke && stroke.key !== PTT && !this.queue.length && !this.busy)) this.draw(this.pixels);
-      if (!this.pttDue) await this.pause(this.usb && this.held ? Math.max(1,this.nextHold-performance.now())
-        : this.queue.length ? 15 : this.session.mirrorAudio && !this.held ? 180 : this.wireless ? 55 : 65);
+      if (single || (!stroke && !this.held) || changed || (stroke && stroke.key !== PTT && !this.queue.length && !this.busy)) this.draw(this.pixels);
+      if(this.sample && performance.now()>(this.sampleAt??0) && !stroke && !this.held && !this.pendingUp &&
+          !this.retiring && !this.closed && !this.session.mirrorAudio && !this.queue.length){
+        this.sampleAt=performance.now()+4200;
+        try {await this.sample();} catch { /* A missed meter poll need not stop LCD updates. */ }
+      }
+      if (!this.pttDue) await this.pause(this.held ? Math.max(1,this.nextHold-performance.now())
+        : this.queue.length ? 15 : this.session.mirrorAudio ? Math.max(180,this.interval||0) : this.interval||100);
     }
   }
 

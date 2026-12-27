@@ -8,6 +8,7 @@ const OMM_NUMBERS = ['MEAN_MOTION', 'ECCENTRICITY', 'INCLINATION', 'RA_OF_ASC_NO
   'ARG_OF_PERICENTER', 'MEAN_ANOMALY', 'BSTAR', 'MEAN_MOTION_DOT', 'MEAN_MOTION_DDOT'];
 
 export const SATELLITES = [
+  { name: '中国空间站 · 天宫', id: 48274, observe:true, hz:0 },
   { name: 'ISS · FM', id: 25544, hz: 437800000 },
   { name: 'ISS · APRS', id: 25544, hz: 437825000 },
   { name: 'ISS · SSTV VHF', id: 25544, hz: 145800000 },
@@ -97,11 +98,17 @@ async function downloadOrbit(id, signal) {
   const timeout = setTimeout(cancel, 8000);
   try {
     if (signal.aborted) cancel();
-    const response = await fetch(`${GP}?CATNR=${id}&FORMAT=JSON`, {
-      signal: request.signal, credentials: 'omit', redirect: 'error',
-    });
-    if (!response.ok) throw Error('轨道服务未返回数据');
-    return await response.text();
+    const options={signal:request.signal,credentials:'omit'};
+    try{
+      const response=await fetch(GP+'?CATNR='+id+'&FORMAT=JSON',options);
+      if(!response.ok)throw Error();
+      const text=await response.text();parseOrbit(text,id);return text;
+    }catch{
+      const response=await fetch('https://db.satnogs.org/api/tle/?norad_cat_id='+id,options);
+      if(!response.ok)throw Error('未取得轨道数据');
+      const item=(await response.json()).find(x=>Number(x.norad_cat_id)===id);
+      return [item.tle1,item.tle2].join('\n');
+    }
   } finally {
     clearTimeout(timeout);
     signal.removeEventListener('abort', cancel);
