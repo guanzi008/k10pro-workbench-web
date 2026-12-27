@@ -74,7 +74,7 @@ export async function fetchOrbit(id, signal, source = downloadOrbit) {
   let stored;
   try { stored = JSON.parse(globalThis.localStorage?.getItem(key) ?? 'null'); } catch { /* Use the service. */ }
   if (stored && Date.now() - stored.at < 2 * 3600000) {
-    try { return parseOrbit(stored.text, id); } catch { /* A newer response can replace malformed data. */ }
+    try { const cached=parseOrbit(stored.text,id); if(canTrackEpoch(cached.epoch))return cached; } catch { /* A newer response can replace malformed data. */ }
   }
   try {
     const text = await source(id, signal);
@@ -85,34 +85,40 @@ export async function fetchOrbit(id, signal, source = downloadOrbit) {
   } catch (error) {
     if (signal.aborted) throw error;
     if (stored) {
-      try { return { ...parseOrbit(stored.text, id), cached: true }; } catch { /* Import remains available. */ }
+      try { const cached=parseOrbit(stored.text,id); if(canTrackEpoch(cached.epoch))return {...cached,cached:true}; } catch { /* Import remains available. */ }
     }
     throw Error('无法获取轨道数据，可导入所选卫星的 TLE 或 OMM JSON');
   }
 }
 
-async function downloadOrbit(id, signal) {
-  const request = new AbortController();
-  const cancel = () => request.abort();
-  signal.addEventListener('abort', cancel, { once: true });
-  const timeout = setTimeout(cancel, 8000);
-  try {
-    if (signal.aborted) cancel();
-    const options={signal:request.signal,credentials:'omit'};
+async function downloadOrbit(id,signal) {
+  // Each source gets its own deadline. An expired fetch must not abort
+  // the next one. The same-origin subset also works without third-party CORS.
+  const sources=[
+    [new URL('./orbits.json',import.meta.url),async r=>(await r.json()).orbits[id],2300],
+    [GP+'?CATNR='+id+'&FORMAT=JSON',r=>r.text(),5500],
+    ['https://tle.ivanstanojevic.me/api/tle/'+id,async r=>{
+      const item=await r.json();
+      return item.line1+'\n'+item.line2;
+    },4500],
+  ];
+  for(const [url,read,timeout] of sources){
+    if(signal.aborted)throw Error('已取消轨道请求');
+    const request=new AbortController(), cancel=()=>request.abort();
+    signal.addEventListener('abort',cancel,{once:true});
+    const timer=setTimeout(cancel,timeout);
     try{
-      const response=await fetch(GP+'?CATNR='+id+'&FORMAT=JSON',options);
-      if(!response.ok)throw Error();
-      const text=await response.text();parseOrbit(text,id);return text;
-    }catch{
-      const response=await fetch('https://db.satnogs.org/api/tle/?norad_cat_id='+id,options);
-      if(!response.ok)throw Error('未取得轨道数据');
-      const item=(await response.json()).find(x=>Number(x.norad_cat_id)===id);
-      return [item.tle1,item.tle2].join('\n');
+      const r=await fetch(url,{signal:request.signal,credentials:'omit',cache:'no-cache'});
+      if(!r.ok)continue;
+      const text=await read(r);
+      if(typeof text==='string' && text.length<=24000 && canTrackEpoch(parseOrbit(text,id).epoch))return text;
+    }catch{ /* Try the next independent source. */ }
+    finally{
+      clearTimeout(timer);
+      signal.removeEventListener('abort',cancel);
     }
-  } finally {
-    clearTimeout(timeout);
-    signal.removeEventListener('abort', cancel);
   }
+  throw Error('没有近期轨道数据');
 }
 
 export function lookAngle(orbit, observer, time, hz) {

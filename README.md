@@ -29,7 +29,7 @@
 
 - 推荐使用支持对应 API 的桌面 Chrome 或 Edge、Android Chrome。手机 USB 需要 OTG 和数据线。系统驱动、设备权限和浏览器实现会影响实际可用性。iPhone 和 iPad 浏览器缺少相应设备接口时，只能使用无需直连的功能。参见 [Web Bluetooth](https://developer.chrome.com/docs/capabilities/bluetooth)、[Web Serial](https://developer.chrome.com/docs/capabilities/serial)、[WebUSB](https://developer.chrome.com/docs/capabilities/usb)。
 - 浏览器会限制后台音频、定时器和方向传感器。收音、卫星跟踪时请保持页面在前台。手机指向需要绝对方向传感器与权限。不能用时可查看数值和过境图。
-- 音频及图片在本机解码，使用 IndexedDB 保留最近各 12 项。清除网站数据会移除本地记录，请及时下载。地图加载 [OpenStreetMap](https://www.openstreetmap.org/copyright) 瓦片。轨道按目标从 CelesTrak 或 SatNOGS 获取。主动订阅 [APRS-IS](https://www.aprs-is.net/connecting.aspx) 时才向所选 WSS 服务器提交呼号、筛选中心及半径。外部数据源的可用性由其运营方决定。
+- 音频及图片在本机解码，使用 IndexedDB 保留最近各 12 项。清除网站数据会移除本地记录，请及时下载。地图加载 [OpenStreetMap](https://www.openstreetmap.org/copyright) 瓦片。轨道优先使用本站随版本提供的 [SatNOGS DB](https://db.satnogs.org/about/) 数据子集（按目标筛选并整理成 JSON，遵循 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)）。过期或缺少时再按编号向 CelesTrak 和 [TLE API](https://tle.ivanstanojevic.me/) 请求，或自行导入轨道文件。主动订阅 [APRS-IS](https://www.aprs-is.net/connecting.aspx) 时才向所选 WSS 服务器提交呼号、筛选中心及半径。外部数据源的可用性由其运营方决定。
 
 ## 开发和验证
 
@@ -49,3 +49,12 @@ ARM 联测依赖同级 firmware 项目、Unicorn 与本地固件仿真归档。S
 ## 来源
 
 基于 [K10 Pro 工作台 0.7.1](https://github.com/guanzi008/k10pro-nor-companion/tree/25df59dddade1217d4b2e64cc0bdd1fabe9ddf5e) 的协议层、移动界面、Kotlin/JS 解码器及同版本安装器资源。网页适配、镜像布局、传输管理、地图和卫星接口在本仓库维护。安装器快照来自 [NOR 插件中心](https://github.com/guanzi008/k10pro-nor-web/tree/1219ec52e3bd783ba0e11f929ebaef0606a883aa)。原有代码、固件、插件和第三方资源按各自许可分发，详见 [NOTICE](docs/NOTICE)、[Apache 许可](docs/LICENSE-APACHE)、[插件许可](docs/installer/licenses/)、[satellite.js](docs/vendor/satellite.LICENSE.md) 和 [Leaflet 1.9.4](docs/vendor/leaflet/LICENSE)。
+
+## 1.0.1 本机收听
+
+收听期间优先传输音频，蓝牙降低后台读屏频率。屏幕摘要丢失时保留原画面并退避重读，不重发按键或 PTT。停止回执缺失时先查询状态，如连续无法确认，关闭连接并停止续期，让固件恢复手台放音。页面离开镜像时会结束本机收听。
+
+- `node --test tests/mirror-stream.test.mjs` 检查被截断的音频后跟屏幕回复的情况。
+- 给 `tests/radio.mjs` 的蓝牙测试追加 `--listen-stress`，向固件模拟器连续输入音频并丢弃三条读屏回复。
+- 设置 `K10_CAPTURE` 为 Android AudioPassTest 生成的 robot36-main-classic.bin，追加 `--listen-stress --audio-wire --lost-start --lost-probe --lost-stop`，按 40 ms 间隔回放 930 帧和控制丢包。另可分别测试 `--no-stop-ack` 和 `--reconnect-listen`。
+- 发布网页前可运行 `node scripts/orbits.mjs` 更新本站轨道文件。数据来自 SatNOGS 公共 API，只保留通过编号、校验位和历元检查的记录。
