@@ -157,10 +157,9 @@ export class RadioAudio {
       this.open = Boolean(data[0] & 1);
       this.pendingGap = !this.open;
       this.previous = null;
-      if (!this.open) {
-        if (!this.manual) this.finishRecording();
-        this.sink.clear();
-      }
+      // A squelch-close can immediately follow the last notification.
+      // Let scheduled samples play out. Explicit stop still clears.
+      if (!this.open && !this.manual) this.finishRecording();
       this.onUpdate();
       return;
     }
@@ -206,7 +205,7 @@ export class RadioAudio {
     } else if (this.record) {
       this.finishRecording();
     }
-    if (opened || gap || this.received % 10 === 0) this.onUpdate();
+    if (opened || gap || this.received===1 || this.received % 10 === 0) this.onUpdate();
   }
 }
 
@@ -230,8 +229,9 @@ export class BrowserAudioSink {
     const ctx = this.context;
     if (!ctx || ctx.state !== 'running') return;
     const now = ctx.currentTime;
-    if (gap || this.position > now + .34) this.clear();
-    if (this.position < now) this.position = now + .08;
+    // Keep valid audio already queued across predictor resets.
+    if (this.position > now + .45) this.clear();
+    if (this.position <= now) this.position = now + .12;
     const buffer = ctx.createBuffer(1, samples.length, SAMPLE_RATE);
     const channel = buffer.getChannelData(0);
     for (let i = 0; i < samples.length; i++) channel[i] = samples[i] / 32768;
@@ -245,7 +245,7 @@ export class BrowserAudioSink {
   }
 
   clear() {
-    for (const source of this.sources) source.stop();
+    for (const source of this.sources) { try{source.stop();}catch{/* Already ended. */} }
     this.sources.clear();
     this.position = 0;
   }
