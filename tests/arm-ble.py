@@ -45,7 +45,7 @@ class WorkbenchRadio(Radio):
 
 board_class = WorkbenchRadio if install or "--serial" in sys.argv else Radio
 board = board_class(variant, fixture(assets=not install and "--legacy" not in sys.argv))
-board.put(SI_PRESENT, 1)
+board.put(SI_PRESENT, 0)
 board.loop()
 # Simulate the stock six-threshold gauge and four-sample battery average.
 board.nor[0x20118:0x20124] = struct.pack("<6H", 1800, 1900, 2000, 2100, 2200, 2300)
@@ -114,6 +114,8 @@ def si_send(cpu, *_):
 def si_receive(cpu, *_):
     address, size = (cpu.reg_read(reg) for reg in (UC_ARM_REG_R0, UC_ARM_REG_R1))
     reply = bytearray([0x81]) + bytearray(size - 1)
+    if size == 16 and last_si == bytes([0x10]):
+        reply[1]=0 if "--no-si" in sys.argv else 0x20
     if size >= 4 and last_si == b"\x42\x01":
         reply[2:4] = frequency.to_bytes(2, "big")
     cpu.mem_write(address, bytes(reply))
@@ -122,6 +124,18 @@ def si_receive(cpu, *_):
 
 for pc, hook in ((SI_TX, si_send), (SI_RX, si_receive), (0x0801D890, board.delay)):
     board.uc.hook_add(UC_HOOK_CODE, hook, begin=pc, end=pc)
+
+# Execute the OEM power-up and GET_REV check. Only the physical I2C
+# exchange is simulated. A missing device must stay unavailable.
+board.run(0x0801a4b4, max_instructions=900000)
+assert board.get(SI_PRESENT)==int("--no-si" not in sys.argv)
+cfg=bytearray(128)
+cfg[12:14]=struct.pack("<H",300)
+cfg[14]=7
+cfg[40:46]=b"N0TEST"
+cfg[48:54]=b"APQSK8"
+cfg[56:63]=b"WIDE1-1"
+board.nor[0x1e000:0x1e080]=cfg
 
 # Model the RTC synchronization flag instead of skipping either RTC routine.
 board.put_u32(0x40002804, 1 << 5)
@@ -214,6 +228,17 @@ def drain():
     return wire
 
 
+# Capture the factory handler's input at the hardware transmitter boundary.
+# No RF output is executed, even if an unintended send reaches the fixture.
+tx_frames=[]
+def capture_tx(cpu,*_):
+    addr=cpu.reg_read(UC_ARM_REG_R0)
+    n=cpu.reg_read(UC_ARM_REG_R1)
+    assert 18<=n<=128,n
+    tx_frames.append(bytes(cpu.mem_read(addr,n)))
+    board.delay(cpu,None,None,None)
+board.uc.hook_add(UC_HOOK_CODE,capture_tx,begin=0x08005464,end=0x08005464)
+
 def link_state(connected):
     if not connected:
         cursor = (200-board.u32(BLE_DMA))%200
@@ -235,7 +260,11 @@ if "--serial" not in sys.argv:
 for line in sys.stdin:
     waited = 0
     item = line.strip()
-    if item == "rx-open":
+    if item.startswith("tx-check "):
+        assert tx_frames==[bytes.fromhex(item.split()[1])],tx_frames
+        tx_frames.clear()
+        reply=b""
+    elif item == "rx-open":
         board.loop(irq=4)
         board.wait(25)
         assert board.get(0x2000019a) == 4 and board.get(RF_AUDIO) == 1

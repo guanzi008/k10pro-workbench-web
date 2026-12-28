@@ -303,6 +303,7 @@ await page.addInitScript(({withoutResponse, serial, webusb, usbFaults}) => {
     rx.dispatchEvent(new Event('characteristicvaluechanged'));
   };
   const device = new EventTarget();
+  device.id="simulated-UV-K10Pro-53";
   device.gatt = {
     connected:false,
     async connect() { this.connected = true; return this; },
@@ -431,8 +432,13 @@ try {
         if(Date.now()-at<40)await page.waitForTimeout(40-(Date.now()-at));
       }
     }
+    // BLE reserves the link for active RX. After carrier quiet, allow
+    // three unanswered directory reads, then require a new successful one.
+    if(!serial)assert(dropDirectories>0,'screen traffic competed with continuous RX');
+    const deadline=Date.now()+12500;
+    while(!screenRecovered && Date.now()<deadline)await page.waitForTimeout(100);
     streaming=false;
-    assert(screenRecovered,'LCD did not recover');
+    assert(screenRecovered,'LCD did not recover after RX');
     const note=await page.textContent('#mirror-audio-note');
     console.log('monitor',note);
     assert.match(note,/缺失 0/);
@@ -467,6 +473,7 @@ try {
     await fixture.send('reconnect');
     await page.waitForFunction(()=>document.querySelector('#mirror-audio-note').textContent.includes('等待信号'),null,{timeout:15000});
     assert.equal(startCount,2);
+    await fixture.send('audio-short');
     assert.equal(hellos,initialHellos+1);
     assert(await page.isChecked('#phone-audio'));
     await fixture.send('audio-open');await fixture.send('phone-muted');await fixture.send('audio-next');
@@ -537,6 +544,45 @@ try {
   await page.waitForTimeout(800);
   await fixture.send('settle');
   await page.waitForFunction(()=>document.querySelector('#vfo-a').textContent.includes('435.000'));
+  if(flags.includes('--features')){
+    await page.click('#shortwave-panel summary');
+    await page.waitForFunction(()=>document.querySelector('#sw-note').textContent.includes('就绪'),null,{timeout:6000});
+    for(const [id,expected] of [['sw-am','AM 7.100'],['sw-usb','USB 14.270']]){
+      await page.click('#'+id);
+      await page.click('#sw-form [type=submit]');
+      await page.waitForFunction(t=>document.querySelector('#sw-note').textContent.includes(t),expected,{timeout:9500});
+    }
+    await page.click('#sw-close');
+    await page.waitForFunction(()=>document.querySelector('#sw-note').textContent.includes('就绪'));
+    await page.click('[data-page="map"]');
+    await page.selectOption('#map-source','osm');
+    await page.selectOption('#map-source','amap');
+    await page.click('#rf-pane summary');
+    await page.waitForFunction(()=>document.querySelector('#rf-status').textContent.includes('N0TEST-7'),null,{timeout:7000});
+    await page.fill('#rf-to','N1ABC');
+    await page.fill('#rf-text','测试');
+    assert.equal(await page.textContent('#rf-bytes'),'6');
+    let confirmed=false;
+    page.once('dialog',dialog=>{confirmed=dialog.message().includes('N1ABC');return dialog.dismiss()});
+    await page.click('#rf-send');
+    await page.waitForTimeout(1200);
+    assert(confirmed,await page.textContent('#rf-status'));
+    await page.click('#tnc-pane summary');
+    await page.fill('#network-call','N0TEST-7');
+    await page.fill('#network-pass','12345');
+    await page.check('#network-save');
+    await page.fill('#network-host','wss://example.invalid/');
+    assert.equal(await page.inputValue('#network-pass'),'');
+    await page.fill('#network-host','wss://ametx.com:8888/');
+    assert.equal(await page.inputValue('#network-pass'),'12345');
+    await page.uncheck('#network-save');
+    page.once('dialog',dialog=>dialog.accept());
+    await page.check('#rf-full');
+    await page.uncheck('#rf-full');
+    await page.click('.radio-nav [data-page="mirror"]');
+    await page.click('[data-page="radio"]');
+    console.log('Si4732 AM/USB/exit, map sources, APRS config, SMS cancel, TNC settings OK');
+  }
   if(silentNotify){
     const starts=startCount, stops=stopCount;
     dropStatus=true;

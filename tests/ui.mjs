@@ -48,6 +48,7 @@ try {
     page.setDefaultTimeout(9500);
     page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
     page.on('response',res=>{if(res.status()===404 && new URL(res.url()).hostname==='127.0.0.1')errors.push(res.url())});
+    await page.route("https://*.is.autonavi.com/**",r=>r.fulfill({contentType:"image/png",body:Buffer.alloc(0)}));
     await page.route('https://tile.openstreetmap.org/**',r=>r.fulfill({contentType:'image/png',body:Buffer.alloc(0)}));
     await page.route('https://celestrak.org/**',r=>r.fulfill({json:[{
       NORAD_CAT_ID:48274,EPOCH:new Date().toISOString().slice(0,-1),MEAN_MOTION:15.49,
@@ -68,6 +69,7 @@ try {
         assert.match((await download).suggestedFilename(),/\.png$/);
       }
       if(id==='map'){
+        await page.click("#rf-pane summary");await page.click("#tnc-pane summary");
         await page.selectOption('#orbit-select','48274');
         await page.waitForFunction(()=>document.querySelector('#map-note').textContent.includes('高度'));
       }

@@ -164,7 +164,7 @@ try{
     console.log(kind,blocks,'verified upgrade blocks');
   }
   await tab('slots');
-  await page.click('#connect');
+  await browserPage.click((await page.locator('.slot-list button').count())?'#disconnect':'#usb');
   await page.waitForSelector('.slot-list button',{timeout:90000});
   assert.equal(await page.locator('.slot-list button').count(),16);
   assert(await browserPage.evaluate(()=>document.querySelector('#link').textContent.includes('USB')));
@@ -187,7 +187,16 @@ try{
   await page.click('#buttons .danger');
   await page.waitForFunction(()=>document.getElementById('status').textContent.includes('已删除'));
   assert.equal(await page.locator('.slot-list .filled').count(),0);
-  await page.click('#connect');
+  const original=opened;
+  await tab('mirror');
+  await browserPage.waitForFunction(()=>document.querySelector('#keypad [data-key="2"]:enabled'),null,{timeout:20000});
+  assert.equal(opened,original);
+  await tab('slots');
+  await page.waitForSelector('.slot-list button',{timeout:20000});
+  assert.equal(opened,original);
+  assert.equal(await page.locator('.slot-list button').count(),16);
+  console.log('Slots → mirror → slots reused one USB handle');
+  await browserPage.click((await page.locator('.slot-list button').count())?'#disconnect':'#usb');
   await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('已断开'));
   assert.equal(opened,0);
   assert.deepEqual(errors,[]);
