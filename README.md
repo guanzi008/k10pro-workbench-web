@@ -50,6 +50,10 @@ ARM 联测依赖同级 firmware 项目、Unicorn 与本地固件仿真归档。S
 
 基于 [K10 Pro 工作台 0.7.1](https://github.com/guanzi008/k10pro-nor-companion/tree/25df59dddade1217d4b2e64cc0bdd1fabe9ddf5e) 的协议层、移动界面、Kotlin/JS 解码器及同版本安装器资源。网页适配、镜像布局、传输管理、地图和卫星接口在本仓库维护。安装器快照来自 [NOR 插件中心](https://github.com/guanzi008/k10pro-nor-web/tree/1219ec52e3bd783ba0e11f929ebaef0606a883aa)。原有代码、固件、插件和第三方资源按各自许可分发，详见 [NOTICE](docs/NOTICE)、[Apache 许可](docs/LICENSE-APACHE)、[插件许可](docs/installer/licenses/)、[satellite.js](docs/vendor/satellite.LICENSE.md) 和 [Leaflet 1.9.4](docs/vendor/leaflet/LICENSE)。
 
+## 1.0.4 蓝牙图标和连接状态
+
+安装器更新了两版 8.01.53 工作台主固件，修复了串口报错时蓝牙模块就绪、连接和断开通知可能丢失的问题。已经安装工作台资源的手台只需要刷写主固件。可查看[蓝牙图标仿真对照](https://github.com/guanzi008/k10pro-nor-firmware/blob/main/docs/k10-ble-icon.png)。
+
 ## 1.0.3 蓝牙收音与本机收听
 
 请从 [固件安装页](https://k10.mm.md/?edition=workbench#firmware) 更新对应键盘的 8.01.53 工作台主固件。新版处理手台串口接收异常、发送等待和电池采样超时。上一版工作台的图标和运行库可继续使用。
