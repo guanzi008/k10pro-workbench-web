@@ -2,6 +2,7 @@
 import { COMMAND, FrameStreamParser, ProtocolError, buildHello, buildRead, buildWrite, encodeFrame,
   encodeMessage, parseHelloReply, parseReadReply, parseWriteReply } from './frame.mjs';
 import { encodeText, frequencyUnits, visibleText, view } from '../core/encoding.mjs';
+import {payload as aprsPayload} from '../core/rf.mjs';
 import { ReportStream, stockReport } from './report.mjs';
 import { LIVE, buildTune, buildShortwave, checkLiveAck, parseAudioControl, parseLiveStatus, parseShortwave } from './live.mjs';
 
@@ -113,6 +114,7 @@ export class RadioSession {
             const mirror=this.mirrorAudio;
             const received=mirror.received;
             mirror.feed(frame.command, frame.payload);
+            if(frame.command===LIVE.AUDIO_STATUS && mirror.open)mirror.lastFrameAt=performance.now();
             if(mirror.received!==received){
               mirror.lastFrameAt=performance.now();
               this.lastAudio=Date.now();
@@ -174,7 +176,7 @@ export class RadioSession {
         : command === APP_REPLY ? 'NOR 固件识别'
         : command === LIVE.STATUS + 1 ? '工作台状态' : '命令回执';
       timer = setTimeout(() => reject(new ProtocolError(label+'超时'+
-        (this.lastFrameError ? '，收到的数据帧校验失败' : '，手台未回复'), 'TIMEOUT')), TIMEOUT);
+        (this.lastFrameError ? '，收到的数据帧校验失败' : '，手台未回复'), 'TIMEOUT')), command===0x02de?9000:command===LIVE.SHORTWAVE+1?6500:TIMEOUT);
     });
     try {
       const reply = new Promise((resolve, reject) => {
@@ -281,6 +283,24 @@ export class RadioSession {
     return this.run(() => this.readRecord(address, count));
   }
 
+  sendAprs(raw,allowed){
+    const body=encodeMessage(0x02dd,aprsPayload(raw));
+    return this.run(async()=>{
+      this.requireLive();
+      if(!allowed())throw Error('手台状态已变化，取消发送');
+      const reply=await this.exchange(body,0x02de,p=>p.length===4);
+      if(reply.payload[0])throw Error('手台忙或拒绝发射，请检查信道、频率和电量');
+    });
+  }
+
+  async slotCommand(payload){
+    if(!this.wired || !this.configBusy || payload.length<4 || payload.length>372)throw Error('应用槽请求无效');
+    const reply=await this.request(encodeMessage(APP_REQUEST,payload),APP_REPLY,
+      p=>p.length>=8 && same(p.subarray(0,4),payload.subarray(0,4)),{optional:true,replyMs:4000});
+    if(!reply)throw Object.assign(Error('等待手台回执超时'),{code:'ACK_TIMEOUT'});
+    return reply.payload;
+  }
+
   async readRecord(address, count) {
     const reply = await this.exchange(buildRead(address, count, this.sessionId), COMMAND.READ_REPLY,
       data => data.length >= 8 && new DataView(data.buffer, data.byteOffset, 4).getUint32(0, true) === address);
@@ -306,12 +326,12 @@ export class RadioSession {
     // Web Bluetooth exposes notifications, but no negotiated ATT length.
     // A frame may span notifications. Confirm actual delivery and downgrade
     // on a live carrier if this receiver cannot deliver complete long frames.
-    this.longAudio = status.longAudio && this.canPauseReport && !this.wired &&
+    this.longAudio = !this.recoverMirror && status.longAudio && this.canPauseReport && !this.wired &&
       (this.transport.payloadSize==null || this.transport.payloadSize>=241);
     this.live = true;
     if (this.wired && !this.heartbeat) {
       this.heartbeat = setInterval(() => {
-        if (this.closed || !this.live || this.renewing || this.stoppingAudio) return;
+        if (this.closed || !this.live || this.renewing || this.configBusy || this.stoppingAudio) return;
         this.renewing = true;
         this.renew().catch(error => {
           if (!this.closed) { this.close(error); this.onDisconnect(error); }
@@ -472,8 +492,17 @@ export class RadioSession {
     this.requireLive();
     const body = operation === 'tune' ? buildShortwave(options) :
       encodeMessage(LIVE.SHORTWAVE, Uint8Array.of(operation === 'stop' ? 2 : 0));
-    const reply = await this.request(body, LIVE.SHORTWAVE + 1, undefined, { optional: operation === 'query' });
-    return reply ? parseShortwave(reply) : { present: false, available: false };
+    return this.run(async()=>{
+      let reply=await this.exchange(body,LIVE.SHORTWAVE+1,undefined,{optional:true,replyMs:operation==='tune'?4700:1350});
+      if(!reply && operation!=='query'){
+        reply=await this.exchange(encodeMessage(LIVE.SHORTWAVE,Uint8Array.of(0)),LIVE.SHORTWAVE+1);
+      }
+      const status=reply?parseShortwave(reply):{present:false,available:false};
+      if(operation==='stop'&&status.active)throw Error('短波仍在工作，请重试退出');
+      if(operation==='tune'&&status.present&&(!status.active||status.mode!==options.mode||status.hz!==options.hz))
+        throw Error('手台未确认目标频率或解调模式，请重新检测');
+      return status;
+    });
   }
 
   // Both audio modes use the same firmware command and reply. Keep the

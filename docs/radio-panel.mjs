@@ -465,8 +465,15 @@ export function bindLivePanel(el, showStatus) {
   }
   el('sw-mode').addEventListener('change', swBandwidth);
   swBandwidth();
+  for(const [id,hz,mode] of [['sw-am','7.100','1'],['sw-usb','14.270','3']]){
+    el(id).onclick=()=>{el('sw-frequency').value=hz;el('sw-mode').value=mode;swBandwidth()};
+  }
+  el('sw-read').onclick=()=>shortwavePane.dispatchEvent(new Event('toggle'));
   shortwavePane.addEventListener('toggle', async () => {
-    if (!shortwavePane.open || !session?.live || audio.active || satTuning) return;
+    if (!shortwavePane.open)return;
+    if (!session?.live || audio.active || satTuning || session.configBusy) {
+      showStatus(swNote,!session?.live?'请连接工作台固件后重新检测。':'请先结束音频、卫星跟踪或设置读写。',true);return;
+    }
     try { swStatus(await session.shortwave('query')); }
     catch (error) { showStatus(swNote, error.message, true); }
   });
@@ -483,7 +490,14 @@ export function bindLivePanel(el, showStatus) {
     } catch (error) { showStatus(swNote, error.message, true); }
   });
   el('sw-close').addEventListener('click', async () => {
-    try { if (session) swStatus(await session.shortwave('stop')); }
+    try {
+      if(session){
+        const target=session,state=await target.shortwave('stop');
+        if(target!==session)return;
+        swStatus(state);
+        if(!state.active)await refresh();
+      }
+    }
     catch (error) { showStatus(swNote, error.message, true); }
   });
 

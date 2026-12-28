@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-import {bindWiredMic} from './protocol/wired-mic.mjs';
 import {bindMirrorAudio} from './protocol/mirror-audio.mjs';
 import {Handset} from './protocol/panel.mjs';
 
@@ -63,7 +62,6 @@ export function bindHandset(el, status, live, log) {
     if(panel){
       if (panel.ready && !retry.hidden) {
         monitor.bind(session);
-        bindWiredMic(el('wired-mic'),el('wired-note'),el('phone-audio'),panel);
         retry.hidden=true;
         if(session.resumeMonitor && visible()){
           session.resumeMonitor=false;
@@ -71,8 +69,7 @@ export function bindHandset(el, status, live, log) {
         }
       }
       keys.dataset.tx=String(panel.held && panel.talking);
-      const mic=panel.mic?.enabled?'手机':'手台';
-      say(panel.notice || (panel.held ? panel.talking?'正在发射，请对'+mic+'麦克风讲话':'等待手台确认…':'按住 PTT 讲话，松开结束。'),Boolean(panel.notice));
+      say(panel.notice || (panel.held ? panel.talking?'正在发射，请对手台麦克风讲话':'等待手台确认…':'按住 PTT 讲话，松开结束。'),Boolean(panel.notice));
     }
   };
   function release(event,cancelled=true) {

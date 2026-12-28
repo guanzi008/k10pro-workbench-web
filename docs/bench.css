@@ -197,3 +197,22 @@ body[data-page=fw] #installer,body[data-page=slots] #installer{height:calc(100dv
 @media(min-width:731px){.remote-body .instrument{min-height:345px}#empty{gap:10px}}
 #settings-fields input[type=checkbox],.option-row input[type=checkbox]{width:17px}
 [data-link=on] #radio-status{max-width:none}
+#tnc-pane .check{display:flex;align-items:center;gap:.65rem;margin-block:.6rem;line-height:1.55}
+#tnc-pane input[type=checkbox]{width:1.15rem;min-height:1.15rem;height:1.15rem;margin:0;accent-color:var(--blue);flex-shrink:0}
+#map-card .section-head{flex-wrap:wrap}
+#rf-pane .buttons,#shortwave-panel .buttons{margin-block:.6rem;flex-wrap:wrap}
+#rf-form,#network-form{margin-top:1rem}
+@media (max-height:490px){
+  .masthead{min-height:42px;padding-block:4px}
+  .top .radio-nav button{min-height:36px;font-size:14px}
+}
+@media (min-width:980px){
+  body[data-page=map] #radio{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(390px,1fr);gap:16px;align-items:start}
+  #map-card{position:sticky;top:10px}
+  #map{height:clamp(350px,65dvh,720px)}
+}
+@media (max-width:600px){
+  #map-card .maptools{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);width:100%}
+  .maptools select{min-width:0;width:100%}
+  #map{height:clamp(265px,42dvh,430px)}
+}

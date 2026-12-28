@@ -11,13 +11,13 @@ export function bindMirrorAudio(button,note,log=()=>{}){
   let owner,running,busy,closing;
 
   function render(message){
-    button.disabled=!owner || !!busy || !!closing || button.dataset.wired==='true';
+    button.disabled=!owner || !!busy || !!closing;
     if(!busy)button.checked=!!running;
     const audio=running?.audio;
     const counts=audio?.received?' · '+audio.received+' 帧 · 缺失 '+audio.lost+
       (audio.missedMs?' · 采样缺失 '+audio.missedMs+' ms':''):'';
     note.textContent=message ?? (owner?.unconfirmedAudio?'手台未确认停止，请再次点开关重试。':audio ?
-      (audio.open?'正在收听':'等待信号')+' · 手台静音'+counts : '开启后手台静音');
+      (audio.open?(owner?.wired?'正在收听':'正在收听 · 读屏暂停'):'等待信号')+' · 手台静音'+counts : '开启后手台静音');
   }
 
   async function command(session,op){
@@ -106,6 +106,7 @@ export function bindMirrorAudio(button,note,log=()=>{}){
       }
       if(!recent && (flowing || now-current.checkedAt<5000)){
         await session.renew();
+        session.lastMirrorRequest=performance.now();
         return;
       }
       current.checkedAt=now;
@@ -143,7 +144,7 @@ export function bindMirrorAudio(button,note,log=()=>{}){
     audio.start();
     try{
       current.requested=true;
-      const started=state.enabled ? state : await command(session,1) ?? await query(session);
+      const started=state.enabled && !session.recoverMirror ? state : await command(session,1) ?? await query(session);
       if(!started?.enabled || !started.muted){
         if(started)current.requested=false;
         throw Error('手台未确认本机收听。');
@@ -178,7 +179,7 @@ export function bindMirrorAudio(button,note,log=()=>{}){
     render();
     return closing;
   }
-  button.addEventListener('route',()=>render());
+
   button.onchange=()=>void toggle(button.checked);
   document.addEventListener('visibilitychange',()=>{if(document.hidden && owner)void toggle(false)});
   render();

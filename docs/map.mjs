@@ -3,6 +3,8 @@ import {SATELLITES,fetchOrbit,canTrackEpoch} from './core/orbit.mjs';
 import {eciToGeodetic,gstime,propagate,radiansToDegrees} from './vendor/satellite.mjs';
 import {locate} from './protocol/mobile.mjs';
 
+import {project,unproject} from './core/coords.mjs';
+
 function at(orbit,time){
   const date=new Date(time);
   const position=propagate(orbit.record,date)?.position;
@@ -26,10 +28,27 @@ export function bindMap(el,stations,live,navigate){
   select.add(new Option('仅台站',''));
   for(const item of entries)select.add(new Option(item.name.split(' · ')[0],item.id));
   let view,pins,orbitLayer,controller,sat,phone,orbitInfo,requestFix=false,follow=false;
+  const source=el('map-source');
+  try{if(localStorage.getItem('map-source')==='osm')source.value='osm';}catch{}
+  let domestic=source.value==='amap',base;
+  const pointOnMap=p=>project(p,domestic);
+  function tiles(){
+    const c=view.getCenter(), original=unproject([c.lat,c.lng],domestic);
+    domestic=source.value==='amap';
+    if(base)base.remove();
+    base=(domestic?L.tileLayer('https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=7&x={x}&y={y}&z={z}',
+      {subdomains:'1234',maxZoom:18,attribution:'© 高德地图'}):
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,
+        attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'})).addTo(view);
+    view.setView(pointOnMap(original),Math.min(view.getZoom(),domestic?18:19),{animate:false});
+    update();draw();
+  }
+  source.onchange=()=>{try{localStorage.setItem('map-source',source.value)}catch{}tiles()};
+  const track=(...args)=>groundTrack(...args).map(line=>line.map(pointOnMap));
   const visible=()=>document.body.dataset.page==='map';
   const marker=(point,name,color,group)=>{
     const label=document.createElement('span');label.textContent=name;
-    return L.circleMarker(point,{color:'#101823',weight:2,fillColor:color,fillOpacity:1,radius:7})
+    return L.circleMarker(pointOnMap(point),{color:'#101823',weight:2,fillColor:color,fillOpacity:1,radius:7})
       .addTo(group).bindTooltip(label,{permanent:true,direction:'top',offset:[0,-8]});
   };
   function update(){
@@ -49,11 +68,11 @@ export function bindMap(el,stations,live,navigate){
     const now=Date.now(), pos=at(sat.orbit,now);
     if(!pos)return;
     orbitLayer.clearLayers();
-    L.polyline(groundTrack(sat.orbit,now-900000,now+4500000),{color:'#2c60d5',weight:3}).addTo(orbitLayer);
+    L.polyline(track(sat.orbit,now-900000,now+4500000),{color:'#2c60d5',weight:3}).addTo(orbitLayer);
     const pass=orbitInfo?.id===sat.id && orbitInfo.passes.find(p=>p.set>now);
-    if(pass)L.polyline(groundTrack(sat.orbit,pass.rise,pass.set),{color:'#f98821',weight:4}).addTo(orbitLayer);
+    if(pass)L.polyline(track(sat.orbit,pass.rise,pass.set),{color:'#f98821',weight:4}).addTo(orbitLayer);
     marker(pos.point,sat.name,'#2a77ff',orbitLayer);
-    if(follow){view.setView(pos.point,2);follow=false;}
+    if(follow){view.setView(pointOnMap(pos.point),2);follow=false;}
     note.textContent=sat.name+' · 高度 '+Math.round(pos.height)+' km · 蓝线为地面轨迹'+(pass?'，橙线为下一次过境':'');
   }
   async function choose(){
@@ -74,10 +93,9 @@ export function bindMap(el,stations,live,navigate){
   function show(){
     if(!view){
       const g=live.gps();
-      view=L.map('map',{worldCopyJump:true}).setView(g?[g.latitude,g.longitude]:[35,105],g?10:4);
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,
-        attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'}).addTo(view);
+      view=L.map('map',{worldCopyJump:true}).setView(pointOnMap(g?[g.latitude,g.longitude]:[35,105]),g?10:4);
       pins=L.layerGroup().addTo(view);orbitLayer=L.layerGroup().addTo(view);
+      tiles();
       new ResizeObserver(()=>view.invalidateSize()).observe(el('map'));
     }
     view.invalidateSize();choose();
@@ -90,7 +108,7 @@ export function bindMap(el,stations,live,navigate){
     if(detail.locationError && requestFix){note.textContent=detail.locationError;requestFix=false}
     if(!Number.isFinite(detail.lat)||!Number.isFinite(detail.lon))return;
     phone=[detail.lat,detail.lon];update();
-    if(requestFix && visible())view.setView(phone,12);
+    if(requestFix && visible())view.setView(pointOnMap(phone),12);
     requestFix=false;
   });
   el('center').onclick=()=>{requestFix=true;locate()};
@@ -107,5 +125,5 @@ export function bindMap(el,stations,live,navigate){
   };
   el('to-map').onclick=()=>{select.value=SATELLITES[Number(el('sat-select').value)].id;navigate('map')};
   setInterval(draw,10000);
-  return {fitStations(){const a=stations.current();if(a.length)view.fitBounds(a.map(p=>[p.lat,p.lon]),{maxZoom:13,padding:[32,32]});el('map').scrollIntoView({block:'center'})}};
+  return {fitStations(){const a=stations.current();if(a.length)view.fitBounds(a.map(p=>pointOnMap([p.lat,p.lon])),{maxZoom:13,padding:[32,32]});el('map').scrollIntoView({block:'center'})}};
 }

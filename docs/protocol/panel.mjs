@@ -38,29 +38,6 @@ export class Handset {
 
   ptt(down) {
     if (down && this.retiring) return;
-    if (!down) {
-      this.startVoice=null;
-      this.mic?.stop();
-    }
-    if (down && this.mic?.enabled) {
-      if (!this.ready || this.closed || !this.canTalk || this.startVoice || this.held || this.pendingUp) return;
-      const attempt=this.startVoice={};
-      this.mic.refresh();
-      this.status('正在打开手机麦克风…');
-      this.mic.start().then(()=>{
-        if(this.startVoice!==attempt || this.closed)return;
-        this.startVoice=null;
-        this.setPtt(true);
-        if(!this.held){this.mic?.stop();this.mic?.refresh();}
-      }).catch(error=>{
-        if(this.startVoice!==attempt)return;
-        this.startVoice=null;
-        this.mic?.stop();
-        this.mic?.refresh();
-        this.status(error.message || '无法打开麦克风',true);
-      });
-      return;
-    }
     this.setPtt(down);
   }
 
@@ -82,7 +59,6 @@ export class Handset {
       else this.status('正在松开 PTT…');
     }
     this.session.mirrorTalking = this.held || this.pendingUp;
-    this.mic?.refresh();
     this.wake?.();
   }
 
@@ -100,7 +76,7 @@ export class Handset {
 
   press(bit, held) {
     const key = keys[bit];
-    if (!this.ready || this.closed || this.retiring || this.startVoice || this.held || this.pendingUp || key == null) return;
+    if (!this.ready || this.closed || this.retiring || this.held || this.pendingUp || key == null) return;
     if (this.queue.length >= 12) {
       this.status('按键较快，请等手台处理完再按。', true);
       return;
@@ -265,6 +241,13 @@ export class Handset {
       }
       if((this.session.mirrorChanging || this.session.stoppingAudio || this.session.unconfirmedAudio) && !this.held && !this.pendingUp){await this.pause(40);continue;}
       if(this.frozen && !this.single && !this.held && !this.pendingUp){await this.pause(400);continue;}
+      if(this.listening && !this.session.wired && !this.held && !this.pendingUp && !this.queue.length && !this.single &&
+          performance.now()-(this.session.mirrorAudio.lastFrameAt??-Infinity)<1600){
+        // Keep the subscription clear for the radio. The silent renewal
+        // in mirror-audio.mjs maintains the speaker lease during bursts.
+        await this.pause(150);
+        continue;
+      }
       const single=this.single;this.single=false;
       let stroke;
       if (this.pttDue) {
@@ -280,10 +263,6 @@ export class Handset {
       }
       const table = await this.readDirectory(stroke);
       this.session.mirrorTalking = this.held || this.pendingUp;
-      // Screen reads continue during permission prompts and audio route setup.
-      if (!this.held && !this.startVoice) this.mic?.stop();
-      if (this.held && this.talking) this.mic?.gate();
-      this.mic?.refresh();
       if (!table) {
         if(this.listening && !this.held && !this.pendingUp && !this.queue.length)
           await this.pause(Math.min(1400,(this.screenMisses||1)*250));
@@ -302,6 +281,8 @@ export class Handset {
       let changed = false;
       for (let page = 0; page < DIRECTORY; page++) {
         const digest = checks.getUint16(2 * page, true);
+        if(this.listening && !stroke && !single && !this.held &&
+           performance.now()-(this.session.mirrorAudio.lastFrameAt??-Infinity)<1600)break;
         if (this.hashes[page] === digest) continue;
         if (this.pttDue || (this.ready && this.queue.length && performance.now() >= this.nextKey)) break;
         const bytes = await this.readPage(page, digest);
@@ -327,8 +308,6 @@ export class Handset {
   }
 
   stopPanel() {
-    this.startVoice=null;
-    this.mic?.dispose();
     this.session.mirrorTalking = false;
     this.closed = true;
     this.held = false;
