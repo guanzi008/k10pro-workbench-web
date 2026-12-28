@@ -55,6 +55,7 @@ export function decodeReport(frame) {
   const info = text(packet.informationBytes);
   const altitude = /\/A=(\d{6})/.exec(info);
   return { type: 'aprs', source: packet.source.label, destination: packet.destination.label,
+    raw:packet.raw, path:packet.path, to:packet.message?.addressee,
     info, message: packet.message ? text(packet.informationBytes.subarray(11)) : null,
     altitude: altitude ? Number(altitude[1]) * 0.3048 : null, ...aprsPosition(info) };
 }

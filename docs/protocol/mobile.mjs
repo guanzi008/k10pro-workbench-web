@@ -41,35 +41,61 @@ async function pointing({enabled,rear}){
   addEventListener('deviceorientationabsolute',move);addEventListener('deviceorientation',move);
   stopMotion=()=>{clearTimeout(wait);removeEventListener('deviceorientationabsolute',move);removeEventListener('deviceorientation',move);};
 }
+let verified=false,loginCall,retries=0;
+export function uplink(packet){
+  if(!verified||!loginCall||ws?.readyState!==1||packet.source===loginCall)return false;
+  const via=packet.path.map(h=>h.label+(h.commandOrRepeated?'*':''));
+  const line=packet.source+'>'+[packet.destination,...via,'qAO',loginCall].join(',')+':'+packet.info;
+  if(new TextEncoder().encode(line).length>510||/[\r\n\0]/.test(line))return false;
+  ws.send(line+'\r\n');return true;
+}
 function stop(text='已停止订阅'){
-  clearTimeout(timer); const current=ws; ws=null; current?.close();
+  verified=false;loginCall=null;clearTimeout(timer); const current=ws; ws=null; current?.close();
   emit('k10-aprs',{state:text,online:false});
 }
-function subscribe({host,call,lat,lon,radius}){
+function subscribe(opts,repeat=false){
+  const {host,call,lat,lon,radius,pass,gate}=opts;
+  clearTimeout(timer);
+  if(!repeat)retries=0;
+  const previous=ws;ws=null;previous?.close();verified=false;loginCall=null;
   try{
     const url=new URL(host);
     if(url.protocol!=='wss:' || ![lat,lon,radius].every(Number.isFinite))throw Error();
     const socket=ws=new WebSocket(url);
     socket.binaryType='arraybuffer';
-    timer=setTimeout(()=>stop('APRS-IS 连接超时，请检查服务器。'),15000);
+    function retry(){
+      if(ws!==socket)return;
+      ws=null;verified=false;socket.close();clearTimeout(timer);
+      const secs=Math.min(60,2**Math.min(6,++retries));
+      emit('k10-aprs',{state:'APRS-IS 已断开，'+secs+' 秒后重连',online:true});
+      timer=setTimeout(()=>subscribe(opts,true),secs*1000);
+    }
+    timer=setTimeout(retry,15000);
     let login=false;
+    function hello(){
+      if(socket!==ws||login)return;
+      login=true;
+      socket.send('user '+call+' pass '+(pass||'-1')+' vers K10Web 1.0 filter r/'+lat+'/'+lon+'/'+radius+'\r\n');
+    }
+    socket.onopen=hello;
     socket.onmessage=({data})=>{
       if(socket!==ws)return;
       const text=typeof data==='string'?data:new TextDecoder().decode(data);
-      if(!login){
-        login=true;
-        socket.send('user '+call+' pass -1 vers K10Web 1.0 filter r/'+lat+'/'+lon+'/'+radius+'\r\n');
-      }
+      hello();
       for(const line of text.split(/\r?\n/)){
         if(!line)continue;
         if(line.startsWith('#')){
-          if(/logresp/i.test(line)){
-            clearTimeout(timer);emit('k10-aprs',{state:'APRS-IS 已连接 · 只接收',online:true});
+          const response=/^#\s*logresp\s+(\S+)\s+(\w+)/i.exec(line);
+          if(response){
+            clearTimeout(timer);retries=0;
+            const ok=response[1].toUpperCase()===call&&response[2].toLowerCase()==='verified';
+            verified=!!(ok&&gate&&pass);loginCall=call;
+            emit('k10-aprs',{state:verified?'APRS-IS 已验证 · 射频转发开启':pass&&!ok?'登录未通过验证 · 只接收':'APRS-IS 已连接 · 只接收',online:true});
           }
-        }else { clearTimeout(timer);emit('k10-aprs',{line}); }
+        }else emit('k10-aprs',{line});
       }
     };
-    socket.onclose=()=>{if(socket===ws)stop('APRS-IS 连接已关闭，请核对 WSS 服务器。')};
+    socket.onclose=retry;
   }catch{stop('请输入支持 APRS-IS 的 wss:// 服务器地址。');}
 }
 addEventListener('pagehide',()=>{stop();pointing({enabled:false})});
