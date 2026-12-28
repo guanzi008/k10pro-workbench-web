@@ -82,6 +82,7 @@ window.workbenchInstaller={
   log, link(on){slotLink=on;updateConnection()},
   busy(on){maintenanceBusy=on;updateConnection()},
   action(action){
+    if(action==='reloading'){frameReady=false;return;}
     if(action==='ready'){frameReady=true;updateConnection();return;}
     if(['slots','mirror','fw'].includes(action))void navigate(action);
   }
@@ -275,7 +276,7 @@ async function navigate(name) {
     catch(e){warn(e.message);return;}
     finally{disconnecting=false;updateConnection();}
   }
-  if(!frame.hidden && frameReady && !['slots','fw'].includes(name)) frame.contentWindow.showTab('slots');
+  if(!frame.hidden && frameReady && !['slots','fw'].includes(name)) frame.contentWindow.showTab?.('slots');
   if(name!=='mirror'){resumeMonitor=false;if(active)active.resumeMonitor=false;}
   const main=['radio','media'].includes(name)?'mirror':name;
   document.body.dataset.page=name;
@@ -285,8 +286,8 @@ async function navigate(name) {
   document.querySelector('.subline').hidden=main!=='mirror';
   frame.hidden=!installPage();
   if(installPage()){
-    if(!frame.hasAttribute('src'))frame.src='./installer/index.html?edition=workbench&v=104';
-    else if(frameReady)frame.contentWindow.showTab(name);
+    if(!frame.hasAttribute('src'))frame.src='./installer/index.html?edition=workbench&v=105';
+    else if(frameReady)frame.contentWindow.showTab?.(name);
   }
   updateConnection();
   if(location.hash!=='#'+name)history.replaceState(null,'','#'+name);
@@ -307,3 +308,7 @@ document.addEventListener('visibilitychange',()=>{
 const initial=location.hash.slice(1);
 bindConnection(null);
 navigate(pages.some(b=>b.dataset.page===initial)?initial:'mirror');
+
+// Navigation and the installer still work when service workers are unavailable.
+if ('serviceWorker' in navigator && location.protocol==='https:')
+  navigator.serviceWorker.register('./offline.js').catch(()=>{});

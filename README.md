@@ -22,7 +22,7 @@
 | 镜像 → 录音与 SSTV | 本地收图、录音回放、WAV 导入、离线解码与 PNG 导出。可用[灰阶样本](tests/K10-Robot36.wav)测试 |
 | 地图 | APRS 台站、手台 GPS、原厂 APRS、KISS、NMEA、历史报文、APRS-IS 只读订阅、卫星地面轨迹 |
 | 过境 | 位置、未来 24 小时过境、方位仰角、手机指向、轨道文件导入、下行频率跟踪。中国空间站用于轨道观测 |
-| 固件 | 内置五种镜像，核对版本和完整性，逐块显示写入进度 |
+| 固件 | 自动同步五种镜像，核对版本和完整性，逐块显示写入进度 |
 | 设置与更新 | 接口能力、蓝牙上报、时钟、开机文字、双守听、设置回读、APRS 历史、校准备份、下载客户端 |
 
 ## 浏览器和数据
@@ -49,6 +49,14 @@ ARM 联测依赖同级 firmware 项目、Unicorn 与本地固件仿真归档。S
 ## 来源
 
 基于 [K10 Pro 工作台 0.7.1](https://github.com/guanzi008/k10pro-nor-companion/tree/25df59dddade1217d4b2e64cc0bdd1fabe9ddf5e) 的协议层、移动界面、Kotlin/JS 解码器及同版本安装器资源。网页适配、镜像布局、传输管理、地图和卫星接口在本仓库维护。安装器快照来自 [NOR 插件中心](https://github.com/guanzi008/k10pro-nor-web/tree/1219ec52e3bd783ba0e11f929ebaef0606a883aa)。原有代码、固件、插件和第三方资源按各自许可分发，详见 [NOTICE](docs/NOTICE)、[Apache 许可](docs/LICENSE-APACHE)、[插件许可](docs/installer/licenses/)、[satellite.js](docs/vendor/satellite.LICENSE.md) 和 [Leaflet 1.9.4](docs/vendor/leaflet/LICENSE)。
+
+## 1.0.5 在线同步
+
+网页和 Android 0.7.2 从 [k10.mm.md](https://k10.mm.md/) 获取同一份发布清单。首次打开固件或槽位页时下载资源包，校验通过后保存到浏览器，后续只需检查修订号。断网时优先使用缓存。首次离线前请在线打开一次安装器，等待显示「在线」。清除站点数据会同时删除本地缓存。
+
+「同步资源」只更新固件、运行库、插件和预览。手台写入仍需要用户确认。连接 USB 或打开安装确认框期间不会切换版本。
+
+更新内置副本时先在 companion 仓库运行 `node scripts/sync-android-installer.mjs`，再运行本仓库的 `node scripts/sync-installer.mjs`。使用 `node tests/offline.mjs` 验证在线和断网后重新打开安装器、校验固件、预览和下载应用。
 
 ## 1.0.4 蓝牙图标和连接状态
 
