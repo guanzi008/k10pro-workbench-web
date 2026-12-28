@@ -24,7 +24,7 @@ for(const [page,length,version] of [[8,20,2],[0,132,1],[6,36,3]]){
     }
   });
 }
-for(const [id,len] of [[0x07e1,12],[0x07b1,96]]){
+for(const [id,len] of [[0x07e1,12],[0x07b1,96],[0x07db,8]]){
   test(audio.length+' B recovers audio/status ACK '+id.toString(16),()=>{
     const ack=frame(id,new Uint8Array(len));
     for(let cut=1;cut<audio.length;cut++){
@@ -35,6 +35,31 @@ for(const [id,len] of [[0x07e1,12],[0x07b1,96]]){
   });
 }
 }
+for(const [id,len] of [[0x07b1,96],[0x07d9,132],[0x07d9,36],[0x07d9,20]]){
+  test('expired '+(len+12)+' B reply cannot delay the following short control ACK',()=>{
+    const data=frame(id,new Uint8Array(len));
+    for(const [cmd,size] of [[0x07db,8],[0x07e1,12],[0x07b1,96]]){
+      const ack=frame(cmd,new Uint8Array(size));
+      for(let cut=1;cut<data.length;cut++){
+        const parser=new FrameStreamParser(profile);
+        parser.push(data.slice(0,cut));
+        parser.expireReply(id);
+        assert.equal(parser.push(ack)[0]?.command,cmd,'cut '+cut);
+      }
+    }
+  });
+}
+test('a timed-out read preserves independent audio in flight and valid pixel data',()=>{
+  for(const [cmd,n] of [[0x07e6,229],[0x07d9,132]]){
+    const parser=new FrameStreamParser(profile);
+    const data=new Uint8Array(n);
+    if(cmd===0x07d9)data.set(frame(0x07e1,new Uint8Array(12)),16);
+    const packet=frame(cmd,data);
+    assert.deepEqual(parser.push(packet.slice(0,56)),[]);
+    parser.expireReply(0x07b1);
+    assert.equal(parser.push(packet.slice(56))[0]?.command,cmd);
+  }
+});
 test('a broken LCD checksum cannot interrupt a valid audio frame',()=>{
   const nested=frame(0x07d9,new Uint8Array(20));
   nested[11]=2;

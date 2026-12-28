@@ -6,7 +6,7 @@ import struct
 import subprocess
 import sys
 
-from unicorn import UC_HOOK_CODE
+from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ
 from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_R1
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "firmware"))
@@ -226,6 +226,9 @@ def link_state(connected):
 
 
 if "--serial" not in sys.argv:
+    # Execute the UART initializer as well as the foreground command parser.
+    board.run(0x0801b214, registers=((UC_ARM_REG_R0,115200),), max_instructions=300000)
+    assert drain()==bytes(1) and board.u32(BLE_DMA)==200
     link_state(False)
     link_state(True)
 
@@ -237,6 +240,20 @@ for line in sys.stdin:
         board.wait(25)
         assert board.get(0x2000019a) == 4 and board.get(RF_AUDIO) == 1
         reply = drain()
+    elif item == "uart-fault":
+        assert not serial
+        board.put_u32(BLE_DMA-4,0xa0)
+        board.loop()
+        assert board.u32(BLE_DMA-4)==0xa1 and board.u32(BLE_DMA)==200
+        reply=drain()
+    elif item == "adc-stall":
+        def hold(*_):
+            board.put_u32(0x40012400,0)
+        stall=board.uc.hook_add(UC_HOOK_MEM_READ,hold,begin=0x40012400,end=0x40012400)
+        reply=drain()
+    elif item == "adc-release":
+        board.uc.hook_del(stall)
+        reply=drain()
     elif item == "wake":
         board.put(0x200000b8, 1)
         reply = drain()

@@ -21,6 +21,8 @@ const lostStop=flags.includes('--lost-stop');
 const noStopAck=flags.includes('--no-stop-ack');
 const stopLoss=flags.includes('--stop-loss');
 const liveLoss=flags.includes('--live-loss');
+const silentNotify=flags.includes('--silent-notify');
+let dropStatus=false;
 const shortOnly=flags.includes('--short-only');
 const bleLoss=flags.includes('--ble-loss');
 let shortRequests=0, lostFrames=0, dropLong=shortOnly, longRequests=0;
@@ -81,6 +83,12 @@ const play = (async () => {
       }
       if (chunk[0] === 0xab && chunk[1] === 0xcd) {
         dropTail = blackhole;
+        if(dropStatus && chunk[4]===0xb1){
+          // Forward one fragment of the status frame. A subsequent short
+          // reply must survive the unfinished 108-byte message.
+          await page.evaluate(bytes=>window.queueRadio(bytes),[...chunk]);
+          dropTail=true;
+        }
         if(!serial && pendingDropProbe && chunk[4]===0xb1){
           missedChecks++;pendingDropProbe=false;dropTail=true;
         }
@@ -274,8 +282,13 @@ await page.addInitScript(({withoutResponse, serial, webusb, usbFaults}) => {
   const rx = new EventTarget(), tx = {};
   rx.properties = { notify:true };
   tx.properties = withoutResponse ? { writeWithoutResponse:true } : { write:true };
-  rx.startNotifications = async () => {};
-  rx.stopNotifications = async () => {};
+  window.subscriptions=window.unsubscribeCount=0;
+  rx.startNotifications = async () => {
+    window.subscriptions++;
+    if(window.hangSubscription){window.hangSubscription=false;return new Promise(()=>{});}
+    if(!window.staySilent)window.silent=false;
+  };
+  rx.stopNotifications = async () => {window.unsubscribeCount++;window.silent=true;};
   const method = withoutResponse ? 'writeValueWithoutResponse' : 'writeValueWithResponse';
   tx[method] = data => {
     if(window.failStop && data[4]===0xe0 && data[8]===0){
@@ -285,6 +298,7 @@ await page.addInitScript(({withoutResponse, serial, webusb, usbFaults}) => {
     return globalThis.writeRadio([...new Uint8Array(data)]);
   };
   globalThis.queueRadio = value => {
+    if(window.silent)return;
     rx.value = new DataView(Uint8Array.from(value).buffer);
     rx.dispatchEvent(new Event('characteristicvaluechanged'));
   };
@@ -326,18 +340,46 @@ try {
   }
   clearInterval(clock);
   console.log('PTT, release and focus loss OK');
+  if(silentNotify){
+    const before=hellos;
+    await page.check('#phone-audio');
+    await page.waitForFunction(()=>document.querySelector('#mirror-audio-note').textContent.includes('等待信号'));
+    await fixture.send('uart-fault');
+    await fixture.send('adc-stall');
+    await page.waitForFunction(()=>document.querySelector('#diagnostics').textContent.includes('手台未采集音频'));
+    await page.evaluate(()=>{window.silent=true;});
+    await page.waitForFunction(()=>document.querySelector('#diagnostics').textContent.includes('FFF3 已恢复'));
+    assert(await page.isChecked('#phone-audio'));
+    assert.equal(startCount,1);
+    assert.equal(stopCount,0);
+    await page.uncheck('#phone-audio');
+    await page.waitForSelector('#phone-audio:enabled');
+    await fixture.send('phone-stopped');
+    await fixture.send('adc-release');
+    assert.match(await page.textContent('#diagnostics'),/收听结束 · 接收 0 帧/);
+    assert.equal(hellos,before);
+    assert.equal(await page.evaluate(()=>window.subscriptions),2);
+    console.log('idle mirror 0 frames, ADC hang and RX DMA disabled, STOP without disconnect OK');
+  }
   await page.check('#phone-audio');
   await page.waitForFunction(()=>document.querySelector('#mirror-audio-note').textContent.includes('等待信号'));
   await fixture.send('audio-open');await fixture.send('phone-muted');
   if(!serial)await fixture.send('audio-compact');
   if(shortOnly){
     assert.equal(longRequests,1);
+    dropStatus=flags.includes('--short-status');
     for(let i=0;i<6;i++)await fixture.send('audio-next');
     const until=Date.now()+8000;
     while(!shortRequests && Date.now()<until)await page.waitForTimeout(100);
     assert.equal(shortRequests,1);
     assert.equal(lostFrames,6);
     assert.equal(stopCount,0);
+    if(dropStatus){
+      assert.match(await page.textContent('#diagnostics'),/已读到收音状态/);
+      assert.equal(await page.evaluate(()=>window.subscriptions),1);
+      dropStatus=false;
+      console.log('short control read confirmed capture despite lost 07B1');
+    }
     await fixture.send('audio-short');
     await fixture.send('phone-muted');
     console.log('BLE 241 B truncated -> 177 B on the same carrier, PA6 still muted');
@@ -495,6 +537,62 @@ try {
   await page.waitForTimeout(800);
   await fixture.send('settle');
   await page.waitForFunction(()=>document.querySelector('#vfo-a').textContent.includes('435.000'));
+  if(silentNotify){
+    const starts=startCount, stops=stopCount;
+    dropStatus=true;
+    await page.click('#refresh-live');
+    await page.waitForFunction(()=>document.querySelector('#diagnostics').textContent.includes('频率回读正常'));
+    assert.match(await page.textContent('#diagnostics'),/频率回读正常.*FFF3 收到 17 B/);
+    assert.equal(await page.evaluate(()=>window.subscriptions),2);
+    dropStatus=false;
+    await page.waitForFunction(()=>document.querySelector('#live-note').textContent.includes('实时状态已恢复'));
+    await page.evaluate(()=>{window.silent=true;});
+    await page.click('#refresh-live');
+    await page.waitForFunction(()=>window.subscriptions===3 &&
+      document.querySelector('#diagnostics').textContent.split('FFF3 已恢复').length===3);
+    assert.equal(await page.evaluate(()=>window.unsubscribeCount),2);
+    assert.equal(hellos,initialHellos);
+    assert.equal(startCount,starts);
+    assert.equal(stopCount,stops);
+    assert.equal(await page.getAttribute('body','data-link'),'on');
+    console.log('short frequency reply preserved GATT, silent FFF3 recovered in place without replaying audio OK');
+  }
+  if(flags.includes('--silent-start')){
+    const before=startCount;
+    blockedAudioAcks=2;
+    await page.click('#audio-power');
+    await page.waitForSelector('#audio-power:enabled');
+    assert.match(await page.textContent('#audio-power'),/关闭接收音频/);
+    assert.match(await page.textContent('#diagnostics'),/实时状态已确认收音开启/);
+    assert.equal(startCount,before+1);
+    await fixture.send('audio-open');
+    await fixture.send('audio-next');
+    await page.waitForFunction(()=>document.querySelector('#audio-counts').textContent.includes('正在接收'));
+    await page.evaluate(()=>{window.silent=true;});
+    await page.click('#audio-power');
+    await page.waitForSelector('#audio-power:enabled');
+    assert.match(await page.textContent('#audio-power'),/开启接收音频/);
+    await fixture.send('phone-stopped');
+    await fixture.send('audio-close');
+    assert.equal(await page.evaluate(()=>window.subscriptions),2);
+    assert.equal(hellos,initialHellos);
+    console.log('both audio ACKs missing at start, silent FFF3 at stop, no duplicate START or reconnect OK');
+  }
+  if(flags.includes('--stale-gatt')){
+    const before=startCount, stops=stopCount;
+    await page.evaluate(hung=>{window.silent=true;window.staySilent=true;window.hangSubscription=hung;},flags.includes('--hang-cccd'));
+    await page.click('#refresh-live');
+    await page.waitForFunction(()=>document.querySelector('#diagnostics').textContent.includes('正在重连'));
+    await page.evaluate(()=>{window.staySilent=false;});
+    await fixture.send('disconnect');await fixture.send('reconnect');
+    await page.waitForFunction(()=>document.querySelector('#vfo-a').textContent.includes('435.000') &&
+      document.body.dataset.link==='on' && document.querySelector('#live-note').textContent.includes('工作台固件已连接'));
+    assert.equal(hellos,initialHellos+1);
+    assert.equal(startCount,before);
+    assert.equal(stopCount,stops);
+    assert.equal(await page.evaluate(()=>window.subscriptions),3);
+    console.log('unrecoverable session reconnected once, no controls replayed');
+  }
   if(flags.includes('--live-short')){
     assert.equal(longRequests,1);
     await page.click('#audio-power');await page.waitForSelector('#audio-power:enabled');
