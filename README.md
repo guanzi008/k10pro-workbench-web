@@ -50,7 +50,13 @@ ARM 联测依赖同级 firmware 项目、Unicorn 与本地固件仿真归档。S
 
 基于 [K10 Pro 工作台 0.7.1](https://github.com/guanzi008/k10pro-nor-companion/tree/25df59dddade1217d4b2e64cc0bdd1fabe9ddf5e) 的协议层、移动界面、Kotlin/JS 解码器及同版本安装器资源。网页适配、镜像布局、传输管理、地图和卫星接口在本仓库维护。安装器快照来自 [NOR 插件中心](https://github.com/guanzi008/k10pro-nor-web/tree/1219ec52e3bd783ba0e11f929ebaef0606a883aa)。原有代码、固件、插件和第三方资源按各自许可分发，详见 [NOTICE](docs/NOTICE)、[Apache 许可](docs/LICENSE-APACHE)、[插件许可](docs/installer/licenses/)、[satellite.js](docs/vendor/satellite.LICENSE.md) 和 [Leaflet 1.9.4](docs/vendor/leaflet/LICENSE)。
 
-## 1.0.2 蓝牙收音与本机收听
+## 1.0.3 蓝牙收音与本机收听
+
+请从 [固件安装页](https://k10.mm.md/?edition=workbench#firmware) 更新对应键盘的 8.01.53 工作台主固件。新版处理手台串口接收异常、发送等待和电池采样超时。上一版工作台的图标和运行库可继续使用。
+
+网页等待实时状态超时后，会用短查询检查频率或收音状态。连续两轮都没有有效回复时，先在原连接上恢复 FFF3 通知。恢复后仍没有数据时，按「意外断开时重连上次手台」设置处理。单次读屏超时、没有来话或丢失一条停止回执都不会触发断开。可展开日志查看查询期间的字节数、异常帧和手台采集情况。
+
+联测时给 `tests/radio.mjs` 分别追加 `--silent-notify`、`--silent-start`、`--stale-gatt`、`--stale-gatt --hang-cccd`、`--short-only --short-status`，检查通知丢失、半截状态包、开启和关闭收音、订阅卡住及短帧回退。
 
 实时电台、SSTV 与镜像共用停止收音的处理流程。点击关闭时立即停止本机播放、结束录音，并向手台确认采集状态。停止指令丢失时只补发关闭命令。镜像连续无法确认停止时，保持蓝牙连接并暂停读屏与续期，让手台恢复放音。仍无回执时，实时电台显示「重试关闭」。切回镜像前请确认手台状态。
 
