@@ -66,7 +66,7 @@ export function bindMirrorAudio(button,note,log=()=>{}){
     const now=performance.now();
     const recent=now-(session.lastMirrorRequest??-Infinity)<1800;
     const flowing=now-(audio.lastFrameAt??-Infinity)<1500;
-    const checkDelivery=!session.wired && session.longAudio && !flowing && now-current.checkedAt>=1800;
+    const checkDelivery=!session.wired && !flowing && now-current.checkedAt>=(session.longAudio?1800:4000);
     if(!checkDelivery && recent && (flowing || now-current.checkedAt<5000))return;
     current.probing=true;
     try{
@@ -75,17 +75,25 @@ export function bindMirrorAudio(button,note,log=()=>{}){
         let status;
         try{status=await session.liveStatus();}catch(error){
           if(session.closed || error.code!=='TIMEOUT')throw error;
-          return;
+          if(current!==running || busy || closing || session.mirrorTalking)return;
+          log(error.message);
+          status=error.details?.audio;
+          if(!status)return;
         }
         if(current!==running || busy || closing || session.mirrorTalking)return;
-        if(!status.audio){
+        if(!status.audio || status.muted===false){
           current.requested=false;
           await toggle(false,'手台已结束本机收听。');
           return;
         }
         const previous=current.attempted;
         current.attempted=status.attempted;
-        if(status.capturing && status.frameBytes===241 &&
+        if(!audio.received && status.capturing!==current.capturing){
+          current.capturing=status.capturing;
+          log(status.capturing?'手台采集中，已尝试 '+status.attempted+' 帧 · 网页尚未收到音频':
+            '手台未采集音频，等待接收信号');
+        }
+        if(session.longAudio && status.capturing && status.frameBytes===241 &&
            (previous!==undefined || !audio.received) && ((status.attempted-(previous??0))&65535)>=4 &&
            performance.now()-(audio.lastFrameAt??-Infinity)>1500){
           session.longAudio=false;

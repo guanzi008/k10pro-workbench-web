@@ -517,6 +517,21 @@ export class WebBluetoothTransport {
     } catch (error) { scope.close(error); throw error; }
   }
   async read() { return this.queue.read(); }
+  async refreshNotifications() {
+    // Called inside RadioSession's command queue, after the last write.
+    // Never let a late promise operate on a replacement connection.
+    assertOpen(this);
+    const scope=this.scope;
+    const timer=setTimeout(()=>scope.close(new ProtocolError('FFF3 重新订阅超时','TIMEOUT')),2400);
+    try {
+      if (scope.rx.stopNotifications) await scope.wait(()=>scope.rx.stopNotifications());
+      await scope.wait(()=>scope.rx.startNotifications());
+      scope.guard();
+    } catch(error) {
+      scope.close(error);
+      throw error;
+    } finally { clearTimeout(timer); }
+  }
   async write(value, {audioControl=false}={}) {
     assertOpen(this); const data = bytes(value).slice();
     if (this.profile.writeStrategy === 'whole-frame' && data.length > 512)

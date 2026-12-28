@@ -130,6 +130,19 @@ export class FrameStreamParser {
   }
   reset() { this.buffer = []; }
   get bufferedBytes() { return this.buffer.length; }
+  expireReply(command) {
+    // A timed-out LCD/status read has no second outstanding consumer.
+    // Retire just its unfinished reply before a shorter control query.
+    // Never search LCD pixels or channel data for nested valid packets.
+    const b=this.buffer;
+    if(this.options.wireMode!=='plain' || this.options.direction!=='response' || b.length<4)return;
+    const total=(b[2]|b[3]<<8)+8;
+    if(command===0x07d9 ? ![32,48,144].includes(total) : command!==0x07b1 || total!==108)return;
+    if((b.length>4 && b[4]!== (command&255)) || (b.length>5 && b[5]!==command>>8))return;
+    this.discardedBytes+=b.length;
+    this.invalidFrames++;
+    this.reset();
+  }
   push(value) {
     const frames = [];
     for (const octet of bytes(value)) {
@@ -150,7 +163,7 @@ export class FrameStreamParser {
           const b=this.buffer;
           if (this.options.direction==='response' && this.options.wireMode==='plain' &&
               (total===241 || total===177) && b.at(-2)===0xdc && b.at(-1)===0xba) {
-            const offset=[24,32,48,108,144,177].map(size=>b.length-size).find(i=>{
+            const offset=[20,24,32,48,108,144,177].map(size=>b.length-size).find(i=>{
               if(i<4 || b[i]!==0xab || b[i+1]!==0xcd) return false;
               try {
                 const f=decodeFrame(Uint8Array.from(b.slice(i)),{...this.options,responseChecksum:'crc16-x25'});
@@ -159,6 +172,7 @@ export class FrameStreamParser {
                   return p[1]===8 ? p.length===20 && (p[3]===1 || p[3]===2)
                     : p[1]<8 && (p.length===36 && p[3]===3 || p.length===132 && p[3]===1);
                 }
+                if(f.command===0x07db)return f.payload.length===8;
                 return [0x07b1,0x07e1,0x07e2,0x07e6].includes(f.command);
               } catch {return false;}
             });

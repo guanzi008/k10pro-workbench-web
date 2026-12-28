@@ -6,7 +6,7 @@ import { deleteRecording, openRecordings, recentRecordings, storeRecording } fro
 import { MobileBluetooth } from './protocol/mobile.mjs';
 
 export function bindLivePanel(el, showStatus) {
-  let session, snapshot, selected = false, polling, updating;
+  let session, snapshot, selected = false, polling, updating, statusError;
   let manualRequest = false, switching = false;
   let manualTune = false, satTuning = false, shortwave = false, shuttingDown = false;
   let audioPending = false, audioTransition = false;
@@ -159,6 +159,7 @@ export function bindLivePanel(el, showStatus) {
     session = next;
     el('tune-frequency').value = '';
     snapshot = null;
+    statusError = null;
     manualTune = satTuning = shortwave = shuttingDown = audioPending = audioTransition = selected = false;
     manualRequest = false;
     el('live-controls').hidden = true;
@@ -253,8 +254,13 @@ export function bindLivePanel(el, showStatus) {
       showSnapshot(state);
       window.dispatchEvent(new Event('k10-live'));
       if(firstStatus)showStatus(liveNote,'工作台固件已连接。');
+      else if(statusError && liveNote.textContent===statusError)showStatus(liveNote,'实时状态已恢复。');
+      statusError=null;
     } catch (error) {
-      if (session === target) showStatus(liveNote, error.message, true);
+      if (session === target && !audioTransition && !target.stoppingAudio) {
+        statusError=error.message;
+        showStatus(liveNote, error.message, true);
+      }
     } finally {
       if (updating === target) updating = null;
     }

@@ -50,7 +50,9 @@ reconnect.onchange=()=>{ if(!reconnect.checked){cancelReconnect();updateConnecti
 
 const logs=[];
 function log(text) {
-  logs.unshift(new Date().toLocaleTimeString('zh-CN',{hour12:false})+' '+text);
+  const line=new Date().toLocaleTimeString('zh-CN',{hour12:false})+' '+text;
+  if(logs[0]===line)return;
+  logs.unshift(line);
   if(logs.length>60) logs.length=60;
   el('diagnostics').textContent=logs.join('\n');
   el('log-count').textContent=logs.length;el('last-log').textContent=logs[0]||'';
@@ -181,6 +183,7 @@ async function connect(transportKind,retrying=false) {
     if (opening !== operation) { await transport.close(); return; }
     const session = new RadioSession(transport, {
       mode: wired ? 'stock' : mode.value,
+      onLog: text => { if(active===session)log(text); },
       onReport: report => { if (active === session) displayReport(report); },
       onAudio: (command, data) => { if (active === session) livePanel.onAudio(command, data); },
       onDisconnect: error => {

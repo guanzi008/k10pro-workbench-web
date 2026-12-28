@@ -64,13 +64,17 @@ export function editChannel(original, changes) {
 }
 
 export class RadioSession {
-  constructor(transport, { mode = 'stock', onReport = () => {}, onAudio = () => {}, onDisconnect = () => {} } = {}) {
+  constructor(transport, { mode = 'stock', onReport = () => {}, onAudio = () => {}, onDisconnect = () => {}, onLog = () => {} } = {}) {
     this.transport = transport;
     this.wired = transport.kind === 'serial' || transport.kind === 'usb';
     this.mode = mode;
     this.onReport = onReport;
     this.onAudio = onAudio;
     this.onDisconnect = onDisconnect;
+    this.onLog=onLog;
+    this.rxBytes=0;
+    this.rxFrames=0;
+    this.silentReads=0;
     this.profile = transport.protocolProfile;
     // The 199-byte limit belongs to the radio's request ring. Replies
     // may include a 241-byte ADPCM frame spread over several notifications.
@@ -97,8 +101,11 @@ export class RadioSession {
         const bytes = await this.transport.read();
         if (this.closed) return;
         if (!bytes) throw new Error('手台已断开');
+        this.rxBytes+=bytes.byteLength;
         if (this.mode !== 'stock' && !this.audioActive && !this.mirrorAudio && !this.stoppingAudio) this.stream.push(bytes);
         for (const frame of this.parser.push(bytes)) {
+          this.rxFrames++;
+          this.silentReads=0;
           if (frame.command === STOCK_APRS && this.mode === 'stock') {
             const report = stockReport(frame.payload);
             if (report) this.onReport(report);
@@ -199,7 +206,9 @@ export class RadioSession {
         }));
         sentReply = Promise.race([reply, probe]);
       }
-      return (await Promise.race([Promise.all([sent, sentReply]), limit]))[1];
+      const result=(await Promise.race([Promise.all([sent, sentReply]), limit]))[1];
+      if(!result && this.transport.kind==='ble')this.parser.expireReply(command);
+      return result;
     } catch (error) {
       if (!this.closed) {
         this.close(error);
@@ -340,14 +349,74 @@ export class RadioSession {
     return state;
   }
 
+  // A quiet receiver has no audio frames but still replies to control
+  // reads. Only renew FFF3 after two silent polls AND a silent short read.
+  // Keep this whole sequence serialized. It never sends a key or START.
+  async readStatus() {
+    const read=()=>this.exchange(encodeMessage(LIVE.STATUS), LIVE.STATUS+1,
+      p=>p.length===96 && p[0]===1,{optional:true,replyMs:1800});
+    const bytes=this.rxBytes, frames=this.rxFrames, invalid=this.parser.invalidFrames;
+    const reply=await read();
+    if(reply || this.transport.kind!=='ble')return reply;
+    const available=()=>!this.closed && !this.configBusy && !this.stoppingAudio && !this.unconfirmedAudio &&
+      !this.mirrorTalking && !this.mirrorChanging && Date.now()-this.lastAudio>2000;
+    if(!available())return null;
+    const diagnostic='状态查询期间 FFF3 收到 '+(this.rxBytes-bytes)+' B，异常帧 '+(this.parser.invalidFrames-invalid);
+    const listening=!!(this.audioActive || this.mirrorAudio);
+    const token=new Uint8Array(4);
+    view(token).setUint32(0,this.sessionId,true);
+    const probe=()=>listening
+      ? this.exchange(encodeMessage(LIVE.AUDIO,Uint8Array.of(2,0)),LIVE.AUDIO+1,
+          p=>p.length===12 && !p[0],{optional:true,replyMs:650})
+      : this.exchange(encodeMessage(0x07da,token),0x07db,p=>p.length===8,{optional:true,replyMs:650});
+    const short=await probe();
+    if(!available())return null;
+    if(short && listening){
+      const s=parseAudioControl(short);
+      const audio={audio:s.enabled,capturing:s.open,attempted:(s.sent+s.dropped)&65535,
+        frameBytes:this.longAudio?241:177,muted:!!(short.payload[9]&32)};
+      throw new ProtocolError('实时状态延迟，已读到收音状态 · '+diagnostic,'TIMEOUT',{audio});
+    }
+    if(short || this.rxFrames!==frames)
+      throw new ProtocolError((short?'频率回读正常，实时状态未返回':'实时状态未返回')+' · '+diagnostic,'TIMEOUT');
+    if(++this.silentReads<2 || !this.transport.refreshNotifications)
+      throw new ProtocolError('手台状态和短查询均无回复 · '+diagnostic,'TIMEOUT');
+    this.onLog('连续两次状态和短查询无回复，正在重新订阅 FFF3 · '+diagnostic);
+    this.parser.reset();
+    await this.transport.refreshNotifications();
+    if(!available())return null;
+    const recovered=await read();
+    if(recovered){this.onLog('FFF3 已恢复，实时状态已同步');return recovered;}
+    if(!available() || this.rxFrames!==frames || await probe())return null;
+    // Only a persistently silent, previously working session enters the
+    // normal reconnect policy. A single missed ACK never closes GATT.
+    if(available() && this.rxFrames===frames && this.rxBytes===bytes){
+      const error=new ProtocolError('重新订阅后 FFF3 仍无数据，蓝牙连接失效','BLE_SILENT');
+      this.close(error);
+      this.onDisconnect(error);
+      throw error;
+    }
+    this.silentReads=0;
+    return null;
+  }
+
   async liveStatus() {
     this.requireLive();
-    const reply = await this.request(encodeMessage(LIVE.STATUS), LIVE.STATUS + 1, undefined,
-      {optional: true, replyMs: 1800});
+    let reply;
+    try{reply=await this.run(()=>this.readStatus());}
+    catch(error){
+      if(error.details?.audio && this.audioActive)await this.checkAudioDelivery(error.details.audio);
+      throw error;
+    }
     if (!reply) throw new ProtocolError('手台未返回实时状态，稍后重试', 'TIMEOUT');
     const state = parseLiveStatus(reply.payload);
     if (!state.audio) this.audioActive = false;
-    if (this.audioActive && !this.stoppingAudio && this.longAudio && state.frameBytes===241 && Date.now()-this.lastAudio>2000) {
+    await this.checkAudioDelivery(state);
+    return this.completeNames(state,reply.payload);
+  }
+
+  async checkAudioDelivery(state) {
+    if (state.audio && this.audioActive && !this.stoppingAudio && this.longAudio && state.frameBytes===241 && Date.now()-this.lastAudio>2000) {
       const last=this.previousAttempt;
       this.previousAttempt=state.attempted;
       if (state.capturing && (last!==undefined || !this.lastAudio) && ((state.attempted-(last??0))&65535)>=4) {
@@ -357,7 +426,6 @@ export class RadioSession {
         if(!this.stoppingAudio) await this.receiveAudio(true);
       }
     }
-    return this.completeNames(state,reply.payload);
   }
 
   async tune(options) {
@@ -417,6 +485,7 @@ export class RadioSession {
     this.audioActive=false;
     this.audioEpoch++;
     const task=this.run(async()=>{
+      const frames=this.rxFrames;
       const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
       const command=async op=>{
         const reply=await this.exchange(encodeMessage(LIVE.AUDIO,Uint8Array.of(op,0)),
@@ -462,6 +531,14 @@ export class RadioSession {
         report=await status();
         if(report && !report.enabled)return done();
       }
+      // With no replies at all, restore the notification path before
+      // the final OFF. No commands are sent during the speaker timeout.
+      if(!this.wired && !this.closed && !this.mirrorTalking && frames===this.rxFrames &&
+          this.transport.refreshNotifications){
+        progress('正在恢复蓝牙通知并核对关闭状态…');
+        this.parser.reset();
+        await this.transport.refreshNotifications();
+      }
       if(await command(0))return done();
       this.retryPhoneStop=phone;
       this.unconfirmedAudio=true;
@@ -496,8 +573,21 @@ export class RadioSession {
       if(this.audioEpoch!==epoch)return {enabled:false};
       if(!reply && !this.lastAudio)reply=await command(2);
       if(this.audioEpoch!==epoch)return {enabled:false};
-      if(!reply && !this.lastAudio)throw new ProtocolError('无法确认收音状态，请重试','TIMEOUT');
-      const result=reply?parseAudioControl(reply):{enabled:true,open:true};
+      let result=reply?parseAudioControl(reply):null;
+      if(!result && !this.lastAudio && !this.wired){
+        // Both START and the read-only 07E0 query can lose their 07E1.
+        // Check the independent audio bit. Do not issue a second START.
+        const status=await this.request(encodeMessage(LIVE.STATUS),LIVE.STATUS+1,
+          p=>p.length===96 && p[0]===1,{optional:true,replyMs:1100});
+        if(this.audioEpoch!==epoch)return {enabled:false};
+        if(status){
+          const state=parseLiveStatus(status.payload);
+          result={enabled:state.audio,open:state.capturing};
+          if(result.enabled)this.onLog('收音回执未到，实时状态已确认收音开启');
+        }
+      }
+      if(!result && this.lastAudio)result={enabled:true,open:true};
+      if(!result)throw new ProtocolError('无法确认收音状态，请重试','TIMEOUT');
       if(!result.enabled)throw new ProtocolError('手台收音状态未改变','RADIO_BUSY');
       await this.transport.audioPriority?.(true);
       return result;
