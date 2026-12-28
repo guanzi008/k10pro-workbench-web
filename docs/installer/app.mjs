@@ -1,10 +1,8 @@
 import {lbjTools} from './lbj.mjs?v=ext1';
 import {migrationPlan} from './migration.mjs?v=apps53';
 import { exportForm } from "./pager.mjs";
-import {profiles} from './release.mjs?v=ble104';
-import history49 from './catalog.mjs?v=gnss05a';
-import latest53 from './8.01.53/catalog.mjs?v=gnss05a';
-import { AppInstaller, appHash, readModule } from './client.mjs?v=ble104';
+import {profiles,history49,latest53,readFile,pluginUrl,previewUrl,enableRefresh} from './source.mjs?v=sync105';
+import { AppInstaller, appHash, readModule } from './client.mjs?v=sync105';
 import { WebSerialTransport } from './device.mjs';
 
 const $=id=>document.getElementById(id);
@@ -57,7 +55,7 @@ function selectTarget(kind){
 }
 function moduleUrl(app){
   if(!catalog.includes(app) && !catalog.some(a=>a.id===app.id && a.sha===app.sha))throw Error('目录已切换，请重新选择插件');
-  return profile.prefix+'examples/'+app.id+'.k10app?v='+app.sha;
+  return pluginUrl(app,profile.prefix+'examples/'+app.id+'.k10app?v='+app.sha);
 }
 const connected=()=>transport?.opened && slots.length===16;
 const ready=()=>connected() && installer.resourcesReady;
@@ -223,9 +221,7 @@ async function connect(){
   }finally{window.removeEventListener('beforeunload',guardTransfer);}
 }
 async function downloadResources(asset,bytes){
-  const response=await fetch('./resources/'+asset+'.bin',{signal:AbortSignal.timeout(20000)});
-  if(!response.ok)throw Error('资源下载失败，请检查网络后重新连接。');
-  const data=new Uint8Array(await response.arrayBuffer());
+  const data=await readFile(asset,'./resources/'+asset+'.bin');
   const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),
     v=>v.toString(16).padStart(2,'0')).join('');
   if(data.length!==bytes || sha!==asset)throw Error('NOR 资源校验失败。');
@@ -286,7 +282,7 @@ function download(app){
 function preview(key,label,version='kiss-delivery1'){
   const figure=node('figure','','lcd');
   const img=node('img','');
-  img.src=(key.startsWith('old-')?'./':profile.prefix)+'lcd/'+key+'.png?v='+version;
+  img.src=previewUrl((key.startsWith('old-')?'./':profile.prefix)+'lcd/'+key+'.png?v='+version);
   img.alt=label;
   figure.append(img,node('figcaption',label));
   return figure;
@@ -512,9 +508,7 @@ function render(){
   wizard();
   $('device').textContent=linked?'K10 Pro · '+firmwareName(profile):'未连接手台';
   $('workbench-link').disabled=busy;
-  $('workbench-link').textContent=linked?'断开并打开工作台':'打开工作台';
-  $('workbench-apk').hidden=$('workbench-link').hidden=!(profiles[profileKey($('fw-version').value)]?.control || profile.control);
-  $('workbench-ipa').hidden=$('workbench-apk').hidden;
+  $('workbench-link').textContent=linked?'断开并打开网页工作台':'打开网页工作台';
   $('led').className=linked?'on':'';
   $('used').textContent=linked?used+' / 16 已用':'16 个应用槽';
   const blocked=[];
@@ -642,7 +636,7 @@ $('scroll-preview').onclick=()=>{
   ]);
   const img=node('img','','channel-preview');
   img.alt='手台 A、B 两行长信道名往返滚动的仿真画面';
-  img.src=profiles.main.prefix+'lcd/scroll53.gif';
+  img.src=previewUrl(profiles.main.prefix+'lcd/scroll53.gif');
   $('details').prepend(img);
 };
 $('support').onclick=()=>$('support-dialog').showModal();
@@ -683,7 +677,7 @@ window.addEventListener('disconnect',e=>{
   }
 });
 
-import { setupFirmware } from './firmware.mjs?v=ble104';
+import { setupFirmware } from './firmware.mjs?v=sync105';
 setupFirmware(async () => {
   if (busy) throw Error('请等待插件操作结束。');
   const current=connected()?firmwareName(profile):null;
@@ -700,10 +694,12 @@ setupFirmware(async () => {
 });
 $('fw-version').onchange=()=>{selectTarget($('fw-version').value);render();};
 export {run,connect,disconnect,connected,slots,installer,render,selectTarget,filter,helperInfo};
+enableRefresh(()=>busy || !!transport || !!$('fw-main').disabled);
 const query=new URLSearchParams(location.search);
 selectTarget(query.get('edition')==='workbench'
   ? query.get('layout')==='direct'?'mainWorkbenchDirect':'mainWorkbench'
   : query.get('layout')==='direct'?'mainDirect':'main');
+try{const target=sessionStorage.getItem('installer-target');sessionStorage.removeItem('installer-target');if(Object.hasOwn(versionHelp,target))selectTarget(target);}catch{}
 render();
 
 if(location.hash==='#lcd')compare();

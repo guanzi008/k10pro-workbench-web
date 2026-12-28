@@ -1,5 +1,5 @@
-import {identify,flash,BLOCK} from './boot.mjs?v=ble104';
-import {release} from './release.mjs?v=ble104';
+import {identify,flash,BLOCK} from './boot.mjs?v=sync105';
+import {release,readFile} from './source.mjs?v=sync105';
 import {WebSerialTransport} from './device.mjs';
 
 const $=key=>document.getElementById('fw-'+key);
@@ -47,7 +47,7 @@ export function setupFirmware(releaseSerial,onComplete){
       $('name').textContent='校验本地固件';$('note').textContent=file.name;
       $('hash').textContent='';
     }
-    message(file?'正在校验本地文件…':'正在读取并校验内置固件…');
+    message(file?'正在校验本地文件…':'正在读取并校验固件…');
     render();
     dialog.showModal();
     try{
@@ -62,17 +62,14 @@ export function setupFirmware(releaseSerial,onComplete){
         if(file.size>479*BLOCK+18)throw Error('文件过大，不能使用整片备份。');
         data=await file.arrayBuffer();
       }else{
-        const response=await fetch('./firmware/'+release[kind].cps+'.bin',
-          {signal:AbortSignal.timeout(20000)});
-        if(!response.ok)throw Error('下载失败，请检查网络后重试。');
-        data=await response.arrayBuffer();
+        data=await readFile(release[kind].cps,'./firmware/'+release[kind].cps+'.bin');
       }
-      const verified=await identify(new Uint8Array(data));
+      const verified=await identify(new Uint8Array(data),release);
       if(id!==request||!dialog.open)return;
       if(kind && verified.kind!==kind)throw Error('下载内容与目标固件不匹配。');
       image=verified;
       target(image.kind);
-      message((file?'本地文件':'内置固件')+'校验通过 · '+Math.ceil(image.raw.length/BLOCK)+' 块');
+      message((file?'本地文件':'固件')+'校验通过 · '+Math.ceil(image.raw.length/BLOCK)+' 块');
       render();
     }catch(e){
       if(id===request)message(e.message,true);
@@ -111,7 +108,7 @@ export function setupFirmware(releaseSerial,onComplete){
         $('progress').max=total;
         $('progress').value=current;
         message(current?'已写入 '+current+' / '+total+' 块':'开始写入，请保持连接。');
-      });
+      },release);
       const extended=image.kind.startsWith('main');
       const after=extended?'正常开机回到主屏后，点「连接手台」，网页会自动检查资源。':'等待手台启动。';
       message('固件写入完成。'+after);

@@ -76,3 +76,6 @@ body.mobile{background:#0e1116;color:#dfe6ef;font:14px/1.5 system-ui,sans-serif;
 .mobile .app-tools h2{font-size:15px}
 .mobile .helper-row button{padding:6px 8px}
 .mobile #connection:has(.filled) .app-tools p{display:none}
+
+.mobile .release-bar{display:flex;gap:10px;align-items:center;justify-content:space-between;max-width:700px;margin:0 auto 9px;color:var(--dim);font-size:13px}
+.mobile .release-bar button{flex:none;color:var(--blue);padding:6px 10px}
