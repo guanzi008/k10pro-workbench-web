@@ -52,7 +52,7 @@ ARM 联测依赖同级 firmware 项目、Unicorn 与本地固件仿真归档。S
 
 ## 1.0.4 蓝牙图标和连接状态
 
-安装器更新了两版 8.01.53 工作台主固件，修复了串口报错时蓝牙模块就绪、连接和断开通知可能丢失的问题。已经安装工作台资源的手台只需要刷写主固件。可查看[蓝牙图标仿真对照](https://github.com/guanzi008/k10pro-nor-firmware/blob/main/docs/k10-ble-icon.png)。
+安装器更新了两版 8.01.53 工作台主固件，修复了串口报错时蓝牙模块就绪、连接和断开通知可能丢失的问题。已经安装工作台资源的手台只需要刷写主固件。可查看[蓝牙图标仿真对照](https://github.com/guanzi008/k10pro-workbench-web/releases/download/v1.0.4/k10-ble-icon.png)。
 
 ## 1.0.3 蓝牙收音与本机收听
 
