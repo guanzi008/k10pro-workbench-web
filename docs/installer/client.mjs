@@ -92,6 +92,10 @@ export class AppInstaller {
     payload.set([operation,slot]);
     view(payload).setUint16(2,sequence,true);
     payload.set(data,4);
+    if(this.transport.slotExchange){
+      const reply=await this.transport.slotExchange(payload);
+      return this.accept(reply,operation,slot);
+    }
     const frame=encodeFrame(encodeMessage(request,payload),options);
     const serial=this.transport.kind==='serial';
     const size=serial?64:frame.length;
@@ -118,6 +122,13 @@ export class AppInstaller {
         const reply=packet.payload;
         if(packet.command!==response || reply.length<8 || reply[0]!==operation ||
            reply[1]!==slot || view(reply).getUint16(2,true)!==sequence)continue;
+        return this.accept(reply,operation,slot);
+      }
+      if(Date.now()>=deadline)throw Object.assign(Error('等待手台回执超时'),{code:'ACK_TIMEOUT'});
+    }
+  }
+
+  async accept(reply,operation,slot){
         if(!appABI[reply[5]] || view(reply).getUint16(6,true)!==16)
           throw Error('手台应用协议版本不匹配');
         if(this.version!=null && this.version!==reply[5])throw Error('固件版本变动，请重新连接');
@@ -130,9 +141,6 @@ export class AppInstaller {
         }
         if(this.transport.kind==='serial' && operation>=1 && operation<upperErase(this.version))await wait(20);
         return reply.slice(8);
-      }
-      if(Date.now()>=deadline)throw Object.assign(Error('等待手台回执超时'),{code:'ACK_TIMEOUT'});
-    }
   }
 
   async command(operation,slot=0,data=new Uint8Array(),onRetry){

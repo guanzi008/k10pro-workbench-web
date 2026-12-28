@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import {run,connect,disconnect,connected,slots,installer} from './app.mjs?v=sync105';
+import {run,connect,disconnect,connected,slots,installer} from './app.mjs?v=sync106';
 const $=id=>document.getElementById(id);
 const host=window.K10Installer=window.parent.workbenchInstaller;
 if(!host){location.replace('../#slots');throw Error('请从工作台进入槽位管理。');}
@@ -15,7 +15,7 @@ const title=make('h2','应用与资源');
 const grid=make('div','','slot-list');
 const before=$('connection');
 before.insertBefore(grid,$('status'));
-menu.append(title,make('p','正常开机后用 USB 数据线连接，自动检查 NOR 资源。'));
+menu.append(title,make('p','手台正常开机后从顶部连接 USB，自动核对资源。'));
 before.prepend(menu);
 $('first').querySelector('h1').textContent='安装主固件';
 $('first').querySelector('p').textContent='选择适合手台的版本。首次使用请先备份。';
@@ -91,7 +91,13 @@ document.addEventListener('click',e=>{
     a.target='_blank';a.rel='noopener noreferrer';
   }
 },true);
-window.endSlots=async()=>{if(!busy){await disconnect();sync();}};
+window.endSlots=async(keep=false)=>{
+  if(busy)return;
+  const link=keep&&connected()&&installer.version===15&&installer.resourcesReady&&!installer.workbenchConflict
+    ?installer.transport.handoff?.():null;
+  await disconnect();sync();
+  return link;
+};
 // Keep the selected flash target independent of the connected radio's ABI.
 window.showTab(host?.tab()||'slots');
 sync();host.action('ready');
