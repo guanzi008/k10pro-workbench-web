@@ -40,6 +40,16 @@ export default [
     "sha": "06f8ad4ad26876ed396a806e0af97b5c80ad70d3840258631cb7a7cc13e07dad"
   },
   {
+    "id": "acarsrx",
+    "category": "接收",
+    "name": "ACARS 航空报文",
+    "title": "ACARS RX",
+    "desc": "单频接收 VHF AM-MSK，中文显示上行、下行、航班、机号、起降时刻和常见字段。保留最近两条。仅接收，不支持 VDL Mode 2。",
+    "keys": "长按 8 选择 ACARS RX，按 MENU 打开，再按 MENU 开始。默认 131.450 MHz，主信道在航空频段时沿用其频率。上下翻页，4 切历史，6 切换中文、正文和原始块。带 Z 的四位时刻和标准起降时刻换算为北京时间，+1 表示相对 UTC 日期为次日。无时区、单位的字段保留原值。1 开关报文声音，2／3 减加 25 kHz，5 回默认频率，换频清空历史。0 清空，MENU 暂停或继续，EXIT 退出。",
+    "bytes": 7392,
+    "sha": "53f9d9f36f5ca7323bdc9a68e01036fb4c85030c1a2031c91f192770f9699d63"
+  },
+  {
     "id": "lbj-rx",
     "category": "接收",
     "name": "LBJ 列车报文接收",

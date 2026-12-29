@@ -40,6 +40,16 @@ export default [
     "sha": "b400b9ffd83bb4875172b6ceafbee00e29f09411985b461c1b71d6ea49c3afa6"
   },
   {
+    "id": "acarsrx",
+    "category": "接收",
+    "name": "ACARS 航空报文",
+    "title": "ACARS RX",
+    "desc": "单频接收 VHF AM-MSK，中文显示上行、下行、航班、机号、起降时刻和常见字段。保留最近两条。仅接收，不支持 VDL Mode 2。",
+    "keys": "长按 8 选择 ACARS RX，按 MENU 打开，再按 MENU 开始。默认 131.450 MHz，主信道在航空频段时沿用其频率。上下翻页，4 切历史，6 切换中文、正文和原始块。带 Z 的四位时刻和标准起降时刻换算为北京时间，+1 表示相对 UTC 日期为次日。无时区、单位的字段保留原值。1 开关报文声音，2／3 减加 25 kHz，5 回默认频率，换频清空历史。0 清空，MENU 暂停或继续，EXIT 退出。",
+    "bytes": 7392,
+    "sha": "a8ed3963845343a776fb5c0df6e8523f51f23d202d513372308ad2d24454df68"
+  },
+  {
     "id": "aisrx",
     "category": "接收",
     "name": "AIS 船舶接收",

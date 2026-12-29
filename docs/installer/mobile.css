@@ -1,11 +1,11 @@
-:root{color-scheme:dark;--dim:#a2aec1;--blue:#71b5ff;--card:#171d26;--border:#273240;--button:#202a36}
-body.mobile{background:#0e1116;color:#dfe6ef;font:14px/1.5 system-ui,sans-serif;padding:10px 10px 20px}
+:root{color-scheme:dark;--page:#0e1116;--ink:#dfe6ef;--dim:#a2aec1;--blue:#71b5ff;--card:#171d26;--border:#273240;--button:#202a36}
+body.mobile{background:var(--page);color:var(--ink);font:14px/1.5 system-ui,sans-serif;padding:10px 10px 20px}
 .mobile main{width:100%;max-width:980px}
 .mobile header,.mobile .steps,.mobile .wizard-footer,.mobile .hero::before,.mobile #connection>h2,.mobile #connection-help,.mobile #slots,.mobile #browse,.mobile .capacity,.mobile .notice{display:none!important}
 .mobile[data-tab=slots] #first,.mobile:not([data-tab=slots]) #connection,.mobile:not([data-tab=slots]) main>:is(.tools,#filters,#cards,#catalog-version),.mobile:not([data-tab=updates]) .updates,.mobile[data-tab=updates] #firmware{display:none!important}
 .mobile .hero,.mobile .wizard-body{margin:0;display:block;background:none;padding:0;border:none;border-radius:0;overflow:visible}
 .mobile .card,.mobile aside,.mobile #first,.mobile .updates,.mobile dialog{
- border:1px solid var(--border);border-radius:13px;background:var(--card);padding:13px;color:#dfe6ef;min-width:0;box-shadow:none}
+ border:1px solid var(--border);border-radius:13px;background:var(--card);padding:13px;color:var(--ink);min-width:0;box-shadow:none}
 .mobile .updates,.mobile #first{max-width:700px;margin:auto}
 .mobile dialog{width:min(94%,570px);max-height:92vh;overflow:auto}
 .mobile dialog::backdrop{background:#000b}
@@ -27,7 +27,7 @@ body.mobile{background:#0e1116;color:#dfe6ef;font:14px/1.5 system-ui,sans-serif;
 .mobile #search{width:100%;padding:9px}
 .mobile a,.mobile summary,.mobile #refresh,.mobile #flasher .controls a,.mobile #transfer-count,.mobile .pager output,.mobile .helper-row a{color:var(--blue)}
 .mobile button,.mobile #filters button,.mobile #local,.mobile #lcd-review,.mobile .bp-tabs button,.mobile .hero .controls button,.mobile #scroll-preview,.mobile #cards .more,.mobile #support{
- background:var(--button);border:1px solid #303d4d;border-radius:8px;color:#dfe6ef;font-size:13px;padding:8px 10px;line-height:1.45;min-height:36px;letter-spacing:0}
+ background:var(--button);border:1px solid #303d4d;border-radius:8px;color:var(--ink);font-size:13px;padding:8px 10px;line-height:1.45;min-height:36px;letter-spacing:0}
 .mobile input,.mobile select,.mobile .versions select,.mobile .pager input,.mobile .pager select,.mobile textarea{
  background:#0e141d;border:1px solid #314055;border-radius:8px;color:#e0eafa;max-width:100%;min-width:0;padding:8px;font:inherit}
 .mobile #first .versions{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-top:14px}
@@ -72,13 +72,37 @@ body.mobile{background:#0e1116;color:#dfe6ef;font:14px/1.5 system-ui,sans-serif;
 .mobile #fw-write,.mobile #fw-main,.mobile #connect.primary{color:white}
 .mobile #details p,.mobile #guide-dialog ol,.mobile .updates #cps-link{color:var(--dim)}
 .mobile #inventory .device {flex-wrap:wrap}
-.mobile #support-dialog .close{background:#dfe6ef;color:#0e1116}
+.mobile #support-dialog .close{background:var(--ink);color:var(--page)}
 .mobile .app-tools h2{font-size:15px}
 .mobile .helper-row button{padding:6px 8px}
 .mobile #connection:has(.filled) .app-tools p{display:none}
 
 .mobile #connection #connect{display:none!important}
 .mobile #connection .controls:has(#connect){display:none}
+
+
+:root[data-theme=light]{color-scheme:light;--page:#f2f5fa;--ink:#171d26;--dim:#516179;--blue:#105eac;--card:#fff;--button:#e6edf6;--border:#c3cfdf}
+:root[data-theme=light] .mobile :is(button,input,select,textarea){border-color:var(--border)}
+:root[data-theme=light] .mobile :is(input,select,textarea,kbd,.lbj-tools,.lbj-tools input){background:#f7faff;color:var(--ink)}
+:root[data-theme=light] .mobile .title span{color:var(--blue);background:#e5f1ff}
+:root[data-theme=light] .mobile :is(.danger,#clear-upper,#buttons .danger,#erase-stop){color:#a01a30;background:#ffedf0;border-color:#ebb3c0}
+:root[data-theme=light] .mobile #filters button.active{background:#dcecff!important;color:#073e75;border-color:#91bfea}
+:root[data-theme=light] .mobile :is(#status,#fw-state){background:#edf5ff;color:#0a477f}
+:root[data-theme=light] .mobile :is(#status.error,#fw-state.error,#occupied){color:#92192b;background:#ffeef0}
+:root[data-theme=light] .mobile .slot-list .filled{background:#deedff;color:#104882;border-color:#80b0df}
+:root[data-theme=light] .mobile .slot-list .reserved-slot{background:#fff1d8;color:#754403}
+:root[data-theme=light] .mobile :is(.updates,#first,.card,aside,dialog,h1,h2,h3,.versions label,#fw-options,#fw-target,#fw-state-title){color:var(--ink)}
+:root[data-theme=light] .mobile :is(.controls .primary,#cards .bottom button:not(.more,.danger),.primary,.bp-tabs button[aria-pressed=true],.updates>button:first-of-type){background:#105eac!important;color:white;border-color:#105eac}
+.acars-tools{padding:14px;background:var(--page,#eef5f2);border-radius:12px;margin:14px 0;color:var(--ink,#183833)}
+.acars-tools h3{font-size:16px}
+.acars-tools textarea{display:block;box-sizing:border-box;width:100%;max-width:100%;margin:10px 0 8px;padding:9px;border:1px solid var(--border,#aac7bc);border-radius:8px;font:14px/1.45 monospace;resize:vertical}
+.acars-tools div{display:flex;gap:6px;flex-wrap:wrap}
+.acars-tools button{background:var(--button,#d4e8e0);color:inherit;padding:6px 10px}
+.acars-tools dl{display:grid;grid-template-columns:minmax(4em,30%) minmax(0,1fr);gap:6px 10px;overflow-wrap:anywhere}
+.acars-tools dt{font-weight:600}
+.acars-tools dd{margin:0}
+.acars-tools dd:only-child{grid-column:1/-1}
+.acars-tools p{font-size:13px;line-height:1.55}
 
 .mobile .release-bar{display:flex;gap:10px;align-items:center;justify-content:space-between;max-width:700px;margin:0 auto 9px;color:var(--dim);font-size:13px}
 .mobile .release-bar button{flex:none;color:var(--blue);padding:6px 10px}

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Keep a working copy of the UI for a disconnected computer. Radio data,
 // external maps and the separately verified release never enter this cache.
-const cacheName='k10-workbench-ui-106';
+const cacheName='k10-workbench-ui-107';
 const paths=[
   'index.html','style.css','bench.css','mark.svg','sstv.js',
   'vendor/leaflet/leaflet.js','vendor/leaflet/leaflet.css','vendor/satellite.mjs',
@@ -10,7 +10,7 @@ const paths=[
   ...['frame','live','mirror-audio','mobile','panel','phone-settings','radio','report','transports'].map(n=>'protocol/'+n+'.mjs'),
   ...['index.html','style.css','firmware.css','mobile.css','mark.svg','protocol/frame.mjs',
       'mobile.mjs','device.mjs','source.mjs','distribution.mjs','distribution-version.mjs',
-      'app.mjs','boot.mjs','client.mjs','firmware.mjs','migration.mjs','lbj.mjs','pager.mjs',
+      'app.mjs','boot.mjs','client.mjs','firmware.mjs','migration.mjs','lbj.mjs','acars.mjs','airports.mjs','pager.mjs',
       'release.mjs','catalog.mjs','8.01.53/catalog.mjs'].map(n=>'installer/'+n)
 ];
 const urls=new Set(paths.map(path=>new URL(path,self.registration.scope).href));

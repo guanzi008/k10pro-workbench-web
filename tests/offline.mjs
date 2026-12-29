@@ -23,6 +23,16 @@ const browser=await chromium.launch({args:['--no-sandbox']});
 try{
   const c=await browser.newContext({viewport:{width:360,height:740},isMobile:true});
   const page=await c.newPage();
+  if(!remote){
+    // Supply the local unpublished data set for this online/offline transition.
+    await c.route('https://k10.mm.md/distribution**',async route=>{
+      if(!await page.evaluate(()=>navigator.onLine))return route.abort();
+      const path=new URL(route.request().url()).pathname;
+      if(!/^\/distribution(?:\/[a-f0-9]{64})?\.json$/.test(path))return route.abort();
+      await route.fulfill({body:await readFile('../web/docs'+path),contentType:'application/json',
+                           headers:{'Access-Control-Allow-Origin':'*'}});
+    });
+  }
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   page.setDefaultTimeout(22000);
@@ -40,7 +50,12 @@ try{
       await frame.click('#fw-close');
     }
     await page.click('.radio-nav [data-page="slots"]');
-    assert.equal(await frame.locator('#cards .card').count(),33);
+    assert.equal(await frame.locator('#cards .card').count(),34);
+    await frame.fill('#search','acars');
+    await frame.click('#cards button.more');
+    await frame.locator('.acars-tools').getByText('起降',{exact:true}).click();
+    assert.match(await frame.innerText('.acars-tools'),/上海浦东/);
+    await frame.click('#buttons button');
     await frame.fill('#search','gnsstest');
     await frame.click('#cards button.more');
     await frame.waitForFunction(()=>document.querySelector('#details img')?.naturalWidth>0);
