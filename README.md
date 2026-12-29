@@ -50,6 +50,10 @@ ARM 联测依赖同级 firmware 项目、Unicorn 与本地固件仿真归档。S
 
 基于 [K10 Pro 工作台 0.7.1](https://github.com/guanzi008/k10pro-nor-companion/tree/25df59dddade1217d4b2e64cc0bdd1fabe9ddf5e) 的协议层、移动界面、Kotlin/JS 解码器及同版本安装器资源。网页适配、镜像布局、传输管理、地图和卫星接口在本仓库维护。安装器快照来自 [NOR 插件中心](https://github.com/guanzi008/k10pro-nor-web/tree/1219ec52e3bd783ba0e11f929ebaef0606a883aa)。原有代码、固件、插件和第三方资源按各自许可分发，详见 [NOTICE](docs/NOTICE)、[Apache 许可](docs/LICENSE-APACHE)、[插件许可](docs/installer/licenses/)、[satellite.js](docs/vendor/satellite.LICENSE.md) 和 [Leaflet 1.9.4](docs/vendor/leaflet/LICENSE)。
 
+## 1.0.7 航空报文
+
+在「槽位」搜索 ACARS，打开「预览与用法」可查看中文译报示例，离线查询航班、机场和单位。报文需手动输入。安装器已内置两版插件和第 3 版资源目录。
+
 ## 1.0.6 地图与 TNC
 
 - 电脑端并排显示地图和报文，手机端上下排列。高德和 OpenStreetMap 可随时切换。仅底图显示转换坐标。

@@ -326,7 +326,7 @@ async function navigate(name) {
   document.querySelector('.subline').hidden=main!=='mirror';
   frame.hidden=!installPage();
   if(installPage()){
-    if(!frame.hasAttribute('src'))frame.src='./installer/index.html?edition=workbench&v=106';
+    if(!frame.hasAttribute('src'))frame.src='./installer/index.html?edition=workbench&v=107';
     else if(frameReady){frame.contentWindow.showTab?.(name);if(name==="slots")void autoSlots();}
   }
   updateConnection();
