@@ -149,7 +149,7 @@ export function bindLivePanel(el, showStatus) {
     if (!session) return '连接 8.01.53 工作台固件后可用。';
     if (session.locked) return '此手台启用了写频密码。';
     if (!session.identity) return '当前连接使用仅接收上报模式。';
-    if (session.wired && session.installerVersion !== 15) return '请更新工作台固件和配套资源。';
+    if (session.wired && ![15,17].includes(session.installerVersion)) return '请更新工作台固件和配套资源。';
     return '手台未返回实时状态。请检查工作台固件和配套 NOR 资源。';
   };
 

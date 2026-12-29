@@ -8,7 +8,7 @@ const src=fileURLToPath(new URL('../../companion/android/app/src/main/assets/ins
 const out=fileURLToPath(new URL('../docs/installer/',import.meta.url));
 for(const path of ['app.mjs','licenses/NOTICE.txt','acars.mjs','airports.mjs','firmware.mjs','boot.mjs','protocol/frame.mjs','release.mjs',
     'source.mjs','distribution.mjs','distribution-version.mjs','catalog.mjs','8.01.53/catalog.mjs',
-    'firmware','resources','examples','8.01.53/examples','lcd','8.01.53/lcd','mobile.css'])
+    'firmware','resources','examples','8.01.53/examples','8.01.53/compat','lcd','8.01.53/lcd','mobile.css'])
   await cp(resolve(src,path),resolve(out,path),{recursive:true});
 const fw=resolve(out,'firmware.mjs');
 const original=await readFile(fw,'utf8');

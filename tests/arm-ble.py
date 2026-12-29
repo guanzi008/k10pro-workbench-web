@@ -72,7 +72,7 @@ if install:
         reply = usb.transfer(r.frame(struct.pack("<HH", 0x4b80, len(payload)) + payload))
         assert reply and reply[:2] == b"\xab\xcd"
         body = bytes(value ^ r.XOR[i % 16] for i, value in enumerate(reply[4:-2]))
-        assert body[:2] == b"\x81\x4b" and body[4:12] == struct.pack("<BBHBBH",op,sector,sequence,0,15,16)
+        assert body[:2] == b"\x81\x4b" and body[4:12] == struct.pack("<BBHBBH",op,sector,sequence,0,17,16)
         return body[12:-2]
 
     system, companion, text = [(OUT / name).read_bytes() for name in
