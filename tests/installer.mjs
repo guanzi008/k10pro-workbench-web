@@ -187,6 +187,9 @@ try{
   await page.click('#buttons .danger');
   await page.waitForFunction(()=>document.getElementById('status').textContent.includes('已删除'));
   assert.equal(await page.locator('.slot-list .filled').count(),0);
+  assert.equal(await page.inputValue('#search'),'');
+  assert.equal(await page.innerText('#filters .active'),'全部');
+  assert(await page.locator('#cards button.more').count()>1);
   const original=opened;
   for(let pass=0;pass<3;pass++){
     await tab('mirror');
