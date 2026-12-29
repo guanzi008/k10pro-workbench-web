@@ -188,13 +188,22 @@ try{
   await page.waitForFunction(()=>document.getElementById('status').textContent.includes('已删除'));
   assert.equal(await page.locator('.slot-list .filled').count(),0);
   const original=opened;
-  await tab('mirror');
-  await browserPage.waitForFunction(()=>document.querySelector('#keypad [data-key="2"]:enabled'),null,{timeout:20000});
-  assert.equal(opened,original);
-  await tab('slots');
-  await page.waitForSelector('.slot-list button',{timeout:20000});
-  assert.equal(opened,original);
-  assert.equal(await page.locator('.slot-list button').count(),16);
+  for(let pass=0;pass<3;pass++){
+    await tab('mirror');
+    await browserPage.waitForFunction(()=>document.querySelector('#keypad [data-key="2"]:enabled'),null,{timeout:20000});
+    assert.equal(opened,original);
+    await tab('slots');
+    const started=Date.now();
+    // The ARM fixture checks resources and all 16 slots again. Give that
+    // scan the same wall-clock allowance as initial provisioning. A device
+    // or protocol error must still fail immediately.
+    await page.waitForSelector('.slot-list button, #modal[open]',{timeout:90000});
+    assert.equal(await page.locator('#modal[open]').count(),0,await page.locator('#modal').textContent());
+    assert.equal(opened,original);
+    assert.equal(await page.locator('.slot-list button').count(),16);
+    assert.match(await page.innerText('#status'),/资源已就绪/);
+    console.log('Returning to slots in',Date.now()-started,'ms');
+  }
   console.log('Slots → mirror → slots reused one USB handle');
   await browserPage.click((await page.locator('.slot-list button').count())?'#disconnect':'#usb');
   await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('已断开'));
