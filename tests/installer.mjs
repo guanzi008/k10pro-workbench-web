@@ -18,7 +18,7 @@ const {chromium}=process.env.K10_PLAYWRIGHT ? await import(pathToFileURL(process
 const local=path=>readFile(resolve(root,path));
 const sha=data=>createHash('sha256').update(data).digest('hex');
 for(const [kind,profile] of Object.entries(profiles)){
-  for(const res of [profile,profile.control,profile.aprsText,profile.flight,profile.detail,...profile.previousControls||[]]){
+  for(const res of [profile,profile.control,profile.aprsText,profile.flight,profile.detail,profile.routes,...profile.previousControls||[]]){
     if(res?.asset)assert.equal(sha(await local('resources/'+res.asset+'.bin')),res.asset);
   }
   if(!['main','main49'].includes(kind))continue;

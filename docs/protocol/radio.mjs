@@ -267,8 +267,8 @@ export class RadioSession {
       const reply = await this.request(encodeMessage(APP_REQUEST, payload), APP_REPLY,
         reply => payload.every((byte, index) => reply[index] === byte));
       const version = reply.payload[5];
-      const expectedSize = [15,17,19].includes(version) ? 16 : 8;
-      if (reply.payload.length !== expectedSize || reply.payload[4] || ![14, 15, 16, 17, 18, 19].includes(version) ||
+      const expectedSize = [15,17,19,21].includes(version) ? 16 : 8;
+      if (reply.payload.length !== expectedSize || reply.payload[4] || ![14, 15, 16, 17, 18, 19, 20, 21].includes(version) ||
           reply.payload[6] !== 16 || reply.payload[7]) {
         throw new Error('手台未报告配套的 8.01.53 NOR 应用协议');
       }
@@ -318,7 +318,7 @@ export class RadioSession {
   }
 
   async detectLive() {
-    if (!this.identity || this.locked || (this.wired && ![15,17,19].includes(this.installerVersion))) return null;
+    if (!this.identity || this.locked || (this.wired && ![15,17,19,21].includes(this.installerVersion))) return null;
     const reply = await this.request(encodeMessage(LIVE.STATUS), LIVE.STATUS + 1, undefined, { optional: true });
     if (!reply) return null;
     const status = parseLiveStatus(reply.payload);

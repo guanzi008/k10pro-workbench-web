@@ -124,7 +124,7 @@ export function bindHandset(el, status, live, log) {
     retry.textContent=session?.identity?'重新读屏':'连接手台';
     if(!session?.identity){retry.hidden=true;say(session?'仅接收上报模式':'连接后可点按或长按按键。');return;}
     if(!session.live){
-      say(session.locked?'手台启用了写频密码，请在机身核对设置。':session.wired && ![15,17,19].includes(session.installerVersion) ?
+      say(session.locked?'手台启用了写频密码，请在机身核对设置。':session.wired && ![15,17,19,21].includes(session.installerVersion) ?
         '请安装 8.01.53 工作台固件和对应资源。':'正在获取手台状态…');
       return;
     }

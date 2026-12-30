@@ -50,6 +50,10 @@ ARM 联测依赖同级 firmware 项目、Unicorn 与本地固件仿真归档。S
 
 基于 [K10 Pro 工作台 0.7.1](https://github.com/guanzi008/k10pro-nor-companion/tree/25df59dddade1217d4b2e64cc0bdd1fabe9ddf5e) 的协议层、移动界面、Kotlin/JS 解码器及同版本安装器资源。网页适配、镜像布局、传输管理、地图和卫星接口在本仓库维护。安装器快照来自 [NOR 插件中心](https://github.com/guanzi008/k10pro-nor-web/tree/1219ec52e3bd783ba0e11f929ebaef0606a883aa)。原有代码、固件、插件和第三方资源按各自许可分发，详见 [NOTICE](docs/NOTICE)、[Apache 许可](docs/LICENSE-APACHE)、[插件许可](docs/installer/licenses/)、[satellite.js](docs/vendor/satellite.LICENSE.md) 和 [Leaflet 1.9.4](docs/vendor/leaflet/LICENSE)。
 
+## 1.0.11
+
+适配标准版协议 20 和工作台协议 21。资源包 11 增加 ACARS RX 10 航司位置报和蓝牙上报资源。原协议自动选择旧版插件。网页在槽位详情页粘贴 RAW 本地译读，蓝牙收报与可选 AI 功能位于 Android 工作台。
+
 ## 1.0.10 ACARS 公制显示
 
 安装器同步 ACARS RX 9。高度用米，燃油质量用吨，地速和风速用千米每小时，升降率用米每秒。仅换算单位明确的字段，原始报文保留。已装第 8 版的 8.01.53 手台可直接覆盖原槽，无需重刷主固件和运行库。

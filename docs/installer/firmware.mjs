@@ -1,6 +1,6 @@
-import {identify,flash,BLOCK} from './boot.mjs?v=sync110';
-import {release,readFile} from './source.mjs?v=sync110';
-import {WebSerialTransport} from './device.mjs?v=sync110';
+import {identify,flash,BLOCK} from './boot.mjs?v=sync111';
+import {release,readFile} from './source.mjs?v=sync111';
+import {WebSerialTransport} from './device.mjs?v=sync111';
 
 const $=key=>document.getElementById('fw-'+key);
 const dialog=document.getElementById('flasher');
