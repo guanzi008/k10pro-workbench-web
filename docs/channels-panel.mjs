@@ -18,7 +18,7 @@ export function channelCsv(rows) {
     line.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
 
-export function bindChannels(el, showStatus, canSave = () => true) {
+export function bindChannels(el, showStatus, canSave = () => true, pendingAudioStop = () => null) {
   const read = el('read-channels'), status = el('channel-status'), dialog = el('channel-editor');
   const extra=el('edit-step') ? ['step','busyLock','reverse','rxTone','txTone'] : [];
   if (extra.length) for (const [i,k] of [1,1.5,2,2.5,5,6.25,8.33,9,10,12.5,15,20,25].entries())
@@ -110,11 +110,36 @@ export function bindChannels(el, showStatus, canSave = () => true) {
     event.preventDefault();
     const current = session;
     if (!current?.identity || current.locked || reading) return;
+    const first=el('first').valueAsNumber, count=el('count').valueAsNumber;
+    // SSTV finalizes the local WAV before the radio acknowledges audio OFF.
+    // Wait only for that in-flight stop, without holding the config lock.
+    const stop = pendingAudioStop();
+    if (stop) {
+      reading = read.disabled = true;
+      showStatus(status,'正在等待手台关闭收音…');
+      try {
+        await stop;
+      } catch (error) {
+        if (session === current) showStatus(status,error.message,true);
+        return;
+      } finally {
+        if (session === current) {reading=false; read.disabled=current.closed;}
+      }
+      if (session !== current || current.closed || current.locked || document.body.dataset.page !== 'channels') return;
+      if (current.unconfirmedAudio) {
+        showStatus(status,'手台尚未确认关闭收音，请先重试关闭。',true);
+        return;
+      }
+      if (first!==el('first').valueAsNumber || count!==el('count').valueAsNumber) {
+        showStatus(status,'信道范围已更改，请重新读取。');
+        return;
+      }
+    }
     if (!canSave() || current.configBusy) {showStatus(status,'请先退出调频、收音或设置读写。',true);return;}
     reading = read.disabled = current.configBusy = true;
     showStatus(status, '正在读取…');
     try {
-      const result = await current.channels(el('first').valueAsNumber, el('count').valueAsNumber, (done, total) => {
+      const result = await current.channels(first, count, (done, total) => {
         if (session === current) showStatus(status, `读取 ${done} / ${total}`);
       });
       if (session !== current) return;

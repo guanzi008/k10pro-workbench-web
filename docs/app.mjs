@@ -77,7 +77,7 @@ function showStatus(element, value, isError = false) {
 
 const livePanel = bindLivePanel(el, showStatus);
 const handset=bindHandset(el,showStatus,livePanel,log);
-const channelsPanel = bindChannels(el, showStatus, livePanel.safeToEdit);
+const channelsPanel = bindChannels(el, showStatus, livePanel.safeToEdit, livePanel.pendingAudioStop);
 const satellitePanel = bindSatellitePanel(el, showStatus, livePanel);
 
 const stations=bindStations(el,livePanel,displayReport,showStatus);

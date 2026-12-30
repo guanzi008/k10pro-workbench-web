@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { armBle } from './arm-ble.mjs';
+import { XOR_KEY } from '../docs/protocol/frame.mjs';
 
 const [python, archive, variant = 'main', ...flags] = process.argv.slice(2);
 const publicUrl = flags.find(value => value.startsWith('https://'));
@@ -23,6 +24,7 @@ const stopLoss=flags.includes('--stop-loss');
 const liveLoss=flags.includes('--live-loss');
 const silentNotify=flags.includes('--silent-notify');
 let dropStatus=false;
+let delaySstvStop=false,delayedStop=false;
 const shortOnly=flags.includes('--short-only');
 const bleLoss=flags.includes('--ble-loss');
 let shortRequests=0, lostFrames=0, dropLong=shortOnly, longRequests=0;
@@ -141,6 +143,12 @@ const play = (async () => {
 await page.exposeFunction('writeRadio', async data => {
   assert.ok(data.length <= (serial ? 64 : 20));
   writes++;
+  if(delaySstvStop && serial && data[0]===171 && data[1]===205 &&
+     (data[4]^XOR_KEY[0])===0xe0 && (data[5]^XOR_KEY[1])===7 && (data[8]^XOR_KEY[4])===0){
+    delaySstvStop=false;
+    delayedStop=true;
+    await new Promise(resolve=>setTimeout(resolve,650));
+  }
   if(!serial && data[0]===171 && data[1]===205){
     if(data[4]===0xbc)hellos++;
     if(data[4]===0xe0 && data[8]===1){
@@ -689,12 +697,23 @@ try {
   for(let n=0;n<15;n++){await fixture.send('audio-next');await page.waitForTimeout(41)}
   await fixture.send('audio-close');
   await page.waitForFunction(()=>document.querySelector('#receive-note').textContent.includes('15 帧'));
+  delaySstvStop=serial && flags.includes('--slow-sstv-stop');
+  if(delaySstvStop)await page.evaluate(()=>{
+    const status=document.querySelector('#channel-status');
+    new MutationObserver(()=>{if(status.textContent.includes('正在等待手台关闭收音'))window.waitedForStop=true;})
+      .observe(status,{childList:true});
+  });
   await page.click('#receive-sstv');
   await page.waitForSelector('#recordings li audio');
   console.log('B VFO retune, restore, radio RX, WAV and SSTV start/stop OK');
   await page.click('[data-page="channels"]');
   await page.fill('#count','2');
   await page.click('#read-channels');
+  if(serial && flags.includes('--slow-sstv-stop')){
+    await page.waitForFunction(()=>window.waitedForStop,null,{timeout:3000});
+    assert(delayedStop);
+    console.log('Waiting for delayed SSTV OFF before reading channels OK');
+  }
   await page.waitForSelector('#channel-rows tr button');
   await page.locator('#channel-rows tr button').first().click();
   await page.fill('#edit-name','八字中文频道测试');

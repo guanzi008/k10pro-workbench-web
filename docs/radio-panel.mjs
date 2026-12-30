@@ -157,6 +157,7 @@ export function bindLivePanel(el, showStatus) {
     clearTimeout(polling);
     audio.stop();
     session = next;
+    closingAudio=null;
     el('tune-frequency').value = '';
     snapshot = null;
     statusError = null;
@@ -393,7 +394,17 @@ export function bindLivePanel(el, showStatus) {
     } catch (error) { showStatus(liveNote, error.message, true); }
   });
 
-  audioPower.addEventListener('click', async () => {
+  // Channel reads can be requested while the recording is already visible
+  // but the OFF acknowledgement is still in flight. Expose completion of
+  // the whole UI transition, including the cleanup of audioPending.
+  let closingAudio=null;
+  audioPower.addEventListener('click', () => {
+    if (audioPending || session?.stoppingAudio) return;
+    const stopping=audio.active || session?.unconfirmedAudio;
+    const pending=toggleAudio();
+    if (stopping) closingAudio=pending;
+  });
+  async function toggleAudio() {
     const target = session;
     if (!target || audioPending || target.stoppingAudio) return;
     if (target.configBusy || target.panelActive) {showStatus(liveNote,'请等待设置读写完成。',true);return;}
@@ -428,11 +439,12 @@ export function bindLivePanel(el, showStatus) {
       showStatus(liveNote, error.message, true);
     } finally {
       if(session===target){
+        closingAudio=null;
         audioPending = audioTransition = false;
         renderAudio();
       }
     }
-  });
+  }
   globalThis.addEventListener('k10-background',()=>{audio.finishRecording()});
   el('audio-record').addEventListener('click', () => audio.setManual(!audio.manual));
   el('audio-play').addEventListener('change', async event => {
@@ -512,6 +524,7 @@ export function bindLivePanel(el, showStatus) {
       el('tune-form').querySelector('[type="submit"]').disabled = enabled || shortwave || !session?.live;
     },
     canTrack: () => Boolean(session?.live && !shortwave && !shuttingDown),
+    pendingAudioStop: () => (audioPending && closingAudio) || session?.stopTask,
     safeToEdit: () => !session?.stoppingAudio && !session?.unconfirmedAudio && !session?.panelActive && !manualRequest && !switching && !audio.active && !audioPending && !shortwave && !manualTune && !satTuning,
     enterTracking,
   };
