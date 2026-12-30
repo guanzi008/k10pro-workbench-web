@@ -18,7 +18,7 @@ const {chromium}=process.env.K10_PLAYWRIGHT ? await import(pathToFileURL(process
 const local=path=>readFile(resolve(root,path));
 const sha=data=>createHash('sha256').update(data).digest('hex');
 for(const [kind,profile] of Object.entries(profiles)){
-  for(const res of [profile,profile.control,profile.aprsText,profile.flight,...profile.previousControls||[]]){
+  for(const res of [profile,profile.control,profile.aprsText,profile.flight,profile.detail,...profile.previousControls||[]]){
     if(res?.asset)assert.equal(sha(await local('resources/'+res.asset+'.bin')),res.asset);
   }
   if(!['main','main49'].includes(kind))continue;
@@ -165,7 +165,21 @@ try{
   }
   await tab('slots');
   await browserPage.click((await page.locator('.slot-list button').count())?'#disconnect':'#usb');
-  await page.waitForSelector('.slot-list button',{timeout:90000});
+  // The four additional NOR sectors require 64 probes plus writes and
+  // readbacks on an empty receiver. Fail on a device error or stalled page.
+  let lastStatus='',lastChange=Date.now();
+  for(let poll=0;poll<180;poll++){
+    if(await page.locator('.slot-list button').count())break;
+    if(await page.locator('#modal[open]').count())throw Error(await page.innerText('#details'));
+    const status=await page.innerText('#status');
+    if(lastStatus!==status){
+      lastChange=Date.now();
+      if(lastStatus.split(' · ')[0]!==status.split(' · ')[0])console.log(status);
+      lastStatus=status;
+    }
+    assert(Date.now()-lastChange<20000,'Installer stalled: '+status);
+    await page.waitForTimeout(1000);
+  }
   assert.equal(await page.locator('.slot-list button').count(),16);
   assert(await browserPage.evaluate(()=>document.querySelector('#link').textContent.includes('USB')));
   assert.match(await page.innerText('#status'),/资源已就绪/);

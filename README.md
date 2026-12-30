@@ -50,6 +50,10 @@ ARM 联测依赖同级 firmware 项目、Unicorn 与本地固件仿真归档。S
 
 基于 [K10 Pro 工作台 0.7.1](https://github.com/guanzi008/k10pro-nor-companion/tree/25df59dddade1217d4b2e64cc0bdd1fabe9ddf5e) 的协议层、移动界面、Kotlin/JS 解码器及同版本安装器资源。网页适配、镜像布局、传输管理、地图和卫星接口在本仓库维护。安装器快照来自 [NOR 插件中心](https://github.com/guanzi008/k10pro-nor-web/tree/1219ec52e3bd783ba0e11f929ebaef0606a883aa)。原有代码、固件、插件和第三方资源按各自许可分发，详见 [NOTICE](docs/NOTICE)、[Apache 许可](docs/LICENSE-APACHE)、[插件许可](docs/installer/licenses/)、[satellite.js](docs/vendor/satellite.LICENSE.md) 和 [Leaflet 1.9.4](docs/vendor/leaflet/LICENSE)。
 
+## 1.0.9 机场通播
+
+支持工作台协议 19，兼容协议 15、17。资源包 9 增加航空扩展，在应用详情中可查看通播、顺丰位置、气象、航路点等手台画面。使用 USB 连接安装新资源后再覆盖 ACARS RX。
+
 ## 1.0.8 航班位置报告
 
 适配 8.01.53 工作台固件协议 17，保留协议 15 的 USB 镜像和槽位管理。新版固件正常开机后，打开槽位页连接手台，安装资源，再更新 ACARS RX。航班报告按页显示航班、机场、位置、高度、马赫数和北京时间。未标单位的余油保留原值。

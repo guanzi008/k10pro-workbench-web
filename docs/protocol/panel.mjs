@@ -230,7 +230,7 @@ export class Handset {
 
   async run() {
     if (this.session.locked) throw Error('手台启用了写频密码，请先在机身核对设置。');
-    if (this.session.wired && ![15,17].includes(this.session.installerVersion))
+    if (this.session.wired && ![15,17,19].includes(this.session.installerVersion))
       throw Error('请安装 8.01.53 工作台固件并补装配套资源。');
     if (this.wireless) await this.pause(150);
     while (!this.closed) {

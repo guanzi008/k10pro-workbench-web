@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import {run,connect,disconnect,connected,slots,installer} from './app.mjs?v=sync108';
+import {run,connect,disconnect,connected,slots,installer} from './app.mjs?v=sync109';
 const $=id=>document.getElementById(id);
 const host=window.K10Installer=window.parent.workbenchInstaller;
 if(!host){location.replace('../#slots');throw Error('请从工作台进入槽位管理。');}
@@ -54,7 +54,7 @@ function sync(){
   }
   title.textContent=active?'手台应用槽 · '+labels.filter(Boolean).length+' / 16':'应用与资源';
   link.textContent=active?'点亮的槽位可查看已装应用。长按手台 8 键打开应用列表。':'';
-  host.link(active,active && [15,17].includes(installer.version) && installer.resourcesReady && !installer.workbenchConflict);
+  host.link(active,active && [15,17,19].includes(installer.version) && installer.resourcesReady && !installer.workbenchConflict);
 }
 new MutationObserver(sync).observe($('inventory'),{attributes:true,childList:true,subtree:true});
 const messages=new MutationObserver(entries=>{
@@ -93,7 +93,7 @@ document.addEventListener('click',e=>{
 },true);
 window.endSlots=async(keep=false)=>{
   if(busy)return;
-  const link=keep&&connected()&&[15,17].includes(installer.version)&&installer.resourcesReady&&!installer.workbenchConflict
+  const link=keep&&connected()&&[15,17,19].includes(installer.version)&&installer.resourcesReady&&!installer.workbenchConflict
     ?installer.transport.handoff?.():null;
   await disconnect();sync();
   return link;
