@@ -165,10 +165,13 @@ try{
   }
   await tab('slots');
   await browserPage.click((await page.locator('.slot-list button').count())?'#disconnect':'#usb');
-  // The four additional NOR sectors require 64 probes plus writes and
-  // readbacks on an empty receiver. Fail on a device error or stalled page.
+  // Protocols 20 and 21 add a 128-page resource. On an empty ARM
+  // fixture every nonblank page also needs a write and a readback.
+  // Bound the entire run while keeping the per-page stall check below.
+  const deadline=Date.now()+420000;
   let lastStatus='',lastChange=Date.now();
-  for(let poll=0;poll<180;poll++){
+  for(;;){
+    assert(Date.now()<deadline,'Provisioning timed out: '+lastStatus);
     if(await page.locator('.slot-list button').count())break;
     if(await page.locator('#modal[open]').count())throw Error(await page.innerText('#details'));
     const status=await page.innerText('#status');
