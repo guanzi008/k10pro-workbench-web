@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import {run,connect,disconnect,connected,slots,installer} from './app.mjs?v=sync109';
+import {run,connect,disconnect,connected,slots,installer} from './app.mjs?v=sync110';
 const $=id=>document.getElementById(id);
 const host=window.K10Installer=window.parent.workbenchInstaller;
 if(!host){location.replace('../#slots');throw Error('请从工作台进入槽位管理。');}
