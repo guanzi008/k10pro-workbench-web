@@ -24,6 +24,7 @@ const stopLoss=flags.includes('--stop-loss');
 const liveLoss=flags.includes('--live-loss');
 const silentNotify=flags.includes('--silent-notify');
 let dropStatus=false;
+let refreshOnTune = false;
 let dropTune=flags.includes('--tune-loss'), tunes=0;
 let delaySstvStop=false,delayedStop=false;
 const shortOnly=flags.includes('--short-only');
@@ -88,6 +89,10 @@ const play = (async () => {
         dropTail = blackhole;
         if (!serial && chunk[4] === 0xd1 && chunk[5] === 7) {
           tunes++;
+          if (refreshOnTune) {
+            refreshOnTune = false;
+            await page.evaluate(() => document.querySelector('#refresh-live').click());
+          }
           if (dropTune) { dropTune=false; dropTail=true; }
         }
         if(dropStatus && chunk[4]===0xb1){
@@ -720,9 +725,13 @@ try {
     const first=await page.textContent('#sat-note');
     await page.click('.radio-nav [data-page="mirror"]');
     await page.waitForFunction(()=>document.body.dataset.page==='radio');
+    refreshOnTune = !serial;
     await page.evaluate(t=>{Date.now=()=>t;},pass.set-90000);
     await page.waitForFunction(old=>document.querySelector('#sat-note').textContent!==old &&
       document.querySelector('#sat-note').textContent.includes('跟踪接收'),first);
+    assert.equal(refreshOnTune, false);
+    const second = await page.textContent('#sat-note');
+    assert.equal(await page.inputValue('#tune-frequency'), second.match(/[0-9]+[.][0-9]+/)[0]);
     assert.equal(await page.textContent('#sat-track'),'停止跟踪');
     await page.click('[data-page="satellite"]');
     await page.click('#sat-track');

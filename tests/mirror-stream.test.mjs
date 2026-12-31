@@ -24,7 +24,7 @@ for(const [page,length,version] of [[8,20,2],[0,132,1],[6,36,3]]){
     }
   });
 }
-for(const [id,len] of [[0x07e1,12],[0x07b1,96],[0x07db,8]]){
+for(const [id,len] of [[0x07e1,12],[0x07b1,96],[0x07db,8],[0x07d1,2],[0x07d3,2],[0x07b5,2]]){
   test(audio.length+' B recovers audio/status ACK '+id.toString(16),()=>{
     const ack=frame(id,new Uint8Array(len));
     for(let cut=1;cut<audio.length;cut++){

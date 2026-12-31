@@ -3,13 +3,14 @@ import { phoneSstv } from './core/phone-sstv.mjs';
 import { BrowserAudioSink, RadioAudio } from './core/audio.mjs';
 import { formatMHz, parseMHz } from './core/encoding.mjs';
 import { deleteRecording, openRecordings, recentRecordings, storeRecording } from './core/recordings.mjs';
+import { ProtocolError } from './protocol/frame.mjs';
 import { MobileBluetooth } from './protocol/mobile.mjs';
 
 export function bindLivePanel(el, showStatus) {
   let session, snapshot, selected = false, polling, updating, statusError;
   let manualRequest = false, switching = false;
   let renewal, renewing = false, tuneRevision = 0, nextStep = false;
-  let held = null;
+  let held = null, tuningRequest = null;
   function stopRenewal() {
     clearInterval(renewal);
     renewal = null;
@@ -180,6 +181,7 @@ export function bindLivePanel(el, showStatus) {
 
   function bind(next) {
     ++tuneRevision;
+    tuningRequest = null;
     stopRenewal();
     nextStep = false;
     clearTimeout(polling);
@@ -240,11 +242,22 @@ export function bindLivePanel(el, showStatus) {
       audio.stop();
       void session?.transport.audioPriority?.(false);
     }
-    if (held && (state.control !== 1 || state.selected !== held.side || state.receiving !== held.side)) {
+    if (held && (state.control !== 1 || state.selected !== held.side || state.receiving !== held.side ||
+        state.sides[held.side].rx !== held.hz)) {
+      const input = el('tune-frequency');
+      if (document.activeElement !== input && Number(input.value) === held.hz / 1e6) {
+        const rx = state.sides[Number(el('tune-side').value)].rx;
+        input.value = rx ? formatMHz(rx) : '';
+      }
       stopRenewal();
       if (satTuning) window.dispatchEvent(new Event('k10-tune-released'));
       manualTune = false;
+      el('restore-tune').disabled = state.control !== 1;
       showStatus(liveNote, '手台已恢复机身设置。');
+    }
+    if (satTuning && held && Number(el('tune-side').value) === held.side &&
+        document.activeElement !== el('tune-frequency')) {
+      el('tune-frequency').value = formatMHz(state.sides[held.side].rx);
     }
     shortwave = state.control === 2;
     el('sw-close').disabled = !shortwave;
@@ -259,11 +272,15 @@ export function bindLivePanel(el, showStatus) {
     if (audioTransition || target.stoppingAudio || target.unconfirmedAudio) return;
     if (!initial && audio.active && (!pollAudio ||
         (Date.now()-target.lastAudio<2000 && !manualTune && !satTuning))) return;
-    if (manualRequest) return;
+    if (manualRequest || tuningRequest) return;
     const token = tuneRevision;
     updating = target;
     try {
-      const state = target.live ? await target.liveStatus() : await target.detectLive();
+      let state = target.live ? await target.liveStatus(!!held) : await target.detectLive();
+      if (session!==target || token!==tuneRevision) return;
+      if (held && state && !target.taggedStatus &&
+          (state.control!==1 || state.selected!==held.side || state.receiving!==held.side ||
+           state.sides[held.side].rx!==held.hz)) state=await target.liveStatus(true);
       if (token !== tuneRevision) return;
       if (session !== target || audioTransition || target.stoppingAudio) return;
       if (!state) {
@@ -319,6 +336,15 @@ export function bindLivePanel(el, showStatus) {
   }
 
   async function tune(target, options, kind) {
+    // The new frequency can already be on air while the old one is still
+    // held in the panel. Only the tune readback may publish that transition.
+    const request = {};
+    tuningRequest = request;
+    try { return await issueTune(target, options, kind); }
+    finally { if (tuningRequest === request) tuningRequest = null; }
+  }
+
+  async function issueTune(target, options, kind) {
     if (!target?.live || target.closed) throw Error('请连接工作台固件');
     if (target.configBusy) throw Error('请等待设置读写完成。');
     if (satTuning && kind !== 'satellite') throw Error('请先停止卫星跟踪');
@@ -327,20 +353,43 @@ export function bindLivePanel(el, showStatus) {
     // A front-panel key or PTT may have released the previous pass
     // between status polls. Never restart it on the next Doppler step.
     if (kind === 'satellite' && held) {
-      const actual = await target.liveStatus();
+      const actual = await target.liveStatus(true);
       if (token !== tuneRevision || target !== session || !satTuning) return;
-      if (actual.control !== 1 || actual.selected !== held.side || actual.receiving !== held.side) {
+      if (!held || actual.control !== 1 || actual.selected !== held.side || actual.receiving !== held.side ||
+          actual.sides[held.side].rx !== held.hz) {
+        showSnapshot(actual);
+        return;
+      }
+      if (actual.sides[held.side].rx === options.hz && held.side === options.side &&
+          actual.sides[held.side].modulation === options.modulation &&
+          actual.sides[held.side].bandwidth === options.bandwidth) {
         showSnapshot(actual);
         return;
       }
     }
     let state;
-    try { state = await target.tune(options); }
+    const current = (retry=false) => session===target && token===tuneRevision && !shuttingDown &&
+      (kind==='satellite' ? satTuning : !retry || !nextStep);
+    try { state = await target.tune(options,current,held); }
     catch (error) {
-      if (token === tuneRevision && session === target && error.code === 'TUNE_MISMATCH') {
+      if (current() && error.code === 'TUNE_MISMATCH') {
+        const actual=error.details?.state;
+        if (held && actual?.control===1 && actual.selected===held.side &&
+            actual.receiving===held.side && actual.sides[held.side].rx===held.hz) {
+          throw new ProtocolError('手台仍在原接收频率', 'RADIO_BUSY');
+        }
         stopRenewal();
         manualTune = false;
         if (satTuning) window.dispatchEvent(new Event('k10-tune-released'));
+        if (actual) showSnapshot(actual);
+      }
+      if (current() && error.code === 'TIMEOUT') {
+        // An uncertain satellite write also needs a read before the next
+        // step. A local release must never trigger an automatic retune.
+        manualTune = kind === 'manual';
+        held = options;
+        startRenewal(target);
+        el('restore-tune').disabled = !manualTune;
       }
       throw error;
     }
