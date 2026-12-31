@@ -304,6 +304,7 @@ globalThis.addEventListener('pagehide', ()=>{ cancelReconnect();clearConnection(
 
 const pages=[...document.querySelectorAll('[data-page]')];
 async function navigate(name) {
+  if (name === 'mirror' && document.body.dataset.page === 'satellite' && satellitePanel.tracking()) name = 'radio';
   if(!pages.some(b=>b.dataset.page===name) || maintenanceBusy || disconnecting)return;
   if(installPage() && frameReady && frame.contentDocument.querySelector('#flasher[open]')){
     frame.contentDocument.querySelector('#fw-close').click();
@@ -326,7 +327,7 @@ async function navigate(name) {
   document.querySelector('.subline').hidden=main!=='mirror';
   frame.hidden=!installPage();
   if(installPage()){
-    if(!frame.hasAttribute('src'))frame.src='./installer/index.html?edition=workbench&v=111';
+    if(!frame.hasAttribute('src'))frame.src='./installer/index.html?edition=workbench&v=112';
     else if(frameReady){frame.contentWindow.showTab?.(name);if(name==="slots")void autoSlots();}
   }
   updateConnection();

@@ -195,14 +195,13 @@ export function bindSatellitePanel(el, showStatus, radioPanel) {
       const pos = currentLook();
       if (!pos || !canTrackEpoch(prediction.orbit.epoch)) throw Error('轨道已失效，请重新计算');
       if (pos.elevation >= 0) {
-        if (lastFrequency !== pos.frequency) {
+        if (lastFrequency === null || Math.abs(lastFrequency - pos.frequency) >= 250) {
           await radioPanel.tune(task.session, { ...task.options, hz: pos.frequency }, 'satellite');
           if (tracking !== task) return;
           lastFrequency = pos.frequency;
-        } else {
-          await task.session.keepTuning();
         }
-        showStatus(note, `跟踪接收 ${formatMHz(pos.frequency)} MHz`);
+        task.failures = 0;
+        showStatus(note, `跟踪接收 ${formatMHz(lastFrequency)} MHz`);
       } else if (lastFrequency !== null) {
         await stopTracking(true, '卫星已离开，恢复机身设置。', false);
         return;
@@ -212,7 +211,12 @@ export function bindSatellitePanel(el, showStatus, radioPanel) {
       if (tracking === task) trackTimer = setTimeout(() => scheduleTracking(task), 1000);
     } catch (error) {
       if (tracking === task) {
-        await stopTracking(true, `跟踪停止 · ${error.message}`, false);
+        if (!task.session.closed && ['TIMEOUT','RADIO_BUSY'].includes(error.code) && ++task.failures <= 2) {
+          showStatus(note, '等待手台确认，正在更新跟踪频率…');
+          trackTimer = setTimeout(() => scheduleTracking(task), 1000);
+        } else {
+          await stopTracking(error.code !== 'TUNE_MISMATCH', `跟踪停止 · ${error.message}`, false);
+        }
       }
     }
   }
@@ -251,7 +255,7 @@ export function bindSatellitePanel(el, showStatus, radioPanel) {
     if (!prediction || !radio || track.disabled) return;
     const plan = radioPanel.enterTracking();
     if (!plan) { showStatus(note, '请等手台空闲后再开始跟踪。', true); return; }
-    tracking = { session: radio, options: { side: plan.side, modulation: 0, bandwidth: 0 }, restore: plan.needsRestore };
+    tracking = { session: radio, failures: 0, options: { side: plan.side, modulation: 0, bandwidth: 0 }, restore: plan.needsRestore };
     lastFrequency = null;
     updateButtons();
     scheduleTracking(tracking);
@@ -262,6 +266,9 @@ export function bindSatellitePanel(el, showStatus, radioPanel) {
     updateTimer = setTimeout(update, 1500);
   };
   update();
+  globalThis.addEventListener('k10-tune-released', () => {
+    if (tracking) void stopTracking(false, '手台已退出临时接收。');
+  });
   globalThis.addEventListener('pagehide', () => {
     clearTimeout(updateTimer);
     void stopTracking(false);
@@ -271,9 +278,10 @@ export function bindSatellitePanel(el, showStatus, radioPanel) {
   });
   globalThis.addEventListener('k10-background', () => { if (tracking) void stopTracking(true); });
   globalThis.addEventListener('k10-page',({detail})=>{
-    if(tracking && detail!=='satellite')void stopTracking(true,'已停止卫星跟踪。');
+    if(tracking && !['satellite','radio','media'].includes(detail))void stopTracking(true,'已停止卫星跟踪。');
   });
   return {
+    tracking: () => Boolean(tracking),
     bind(session) { if (session !== radio) { void stopTracking(false); radio = session; updateButtons(); } },
     shutdown() {
       const wasTracking = Boolean(tracking || trackingRequest);

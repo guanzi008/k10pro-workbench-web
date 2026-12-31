@@ -450,7 +450,24 @@ export class RadioSession {
 
   async tune(options) {
     this.requireLive();
-    checkLiveAck(await this.request(buildTune(options), LIVE.TUNE + 1));
+    const ack = await this.request(buildTune(options), LIVE.TUNE + 1, undefined, {optional:true,replyMs:1200});
+    if (ack) checkLiveAck(ack);
+    // A delayed 07D1 never identifies a frequency. Read the actual selected
+    // receiver, including after an ACK timeout, without replaying the write.
+    let state;
+    for (let attempt=0; attempt<2; ++attempt) {
+      const reply = await this.request(encodeMessage(LIVE.STATUS), LIVE.STATUS+1,
+        body=>body.length===96 && body[0]===1, {optional:true,replyMs:950});
+      if (!reply) continue;
+      state = parseLiveStatus(reply.payload);
+      const side = options.side === 255 ? state.selected : options.side;
+      if (state.control === 1 && state.selected === side && state.receiving === side &&
+          state.sides[side].rx === options.hz &&
+          ['modulation','bandwidth','squelch'].every(key => options[key] == null ||
+            options[key] === 255 || options[key] === state.sides[side][key])) return state;
+    }
+    if (!state) throw new ProtocolError('调频后未收到实时状态', 'TIMEOUT');
+    throw new ProtocolError('手台未保持目标接收频率', 'TUNE_MISMATCH');
   }
 
   renew() {
@@ -478,14 +495,19 @@ export class RadioSession {
   }
 
   async keepTuning() {
-    if (this.audioActive && this.canPauseReport) return this.renew();
     this.requireLive();
-    checkLiveAck(await this.request(encodeMessage(LIVE.KEEP), LIVE.KEEP + 1));
+    if (this.wired && this.heartbeat) return;
+    if (this.canPauseReport) return this.renew();
+    const ack = await this.request(encodeMessage(LIVE.KEEP), LIVE.KEEP + 1, undefined, {optional:true});
+    if (!ack) throw new ProtocolError('手台未返回续期回执', 'TIMEOUT');
+    checkLiveAck(ack);
   }
 
   async reload() {
     this.requireLive();
-    checkLiveAck(await this.request(encodeMessage(LIVE.RELOAD), LIVE.RELOAD + 1));
+    const ack = await this.request(encodeMessage(LIVE.RELOAD), LIVE.RELOAD + 1, undefined, {optional:true});
+    if (ack) checkLiveAck(ack);
+    else if ((await this.liveStatus()).control !== 0) throw new ProtocolError('尚未恢复原信道', 'TIMEOUT');
   }
 
   async shortwave(operation, options) {

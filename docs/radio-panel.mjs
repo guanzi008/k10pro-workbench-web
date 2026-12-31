@@ -8,6 +8,31 @@ import { MobileBluetooth } from './protocol/mobile.mjs';
 export function bindLivePanel(el, showStatus) {
   let session, snapshot, selected = false, polling, updating, statusError;
   let manualRequest = false, switching = false;
+  let renewal, renewing = false, tuneRevision = 0, nextStep = false;
+  let held = null;
+  function stopRenewal() {
+    clearInterval(renewal);
+    renewal = null;
+    held = null;
+  }
+  function startRenewal(target) {
+    if (renewal || target.wired) return;
+    renewal = setInterval(async () => {
+      if (session !== target || target.closed || shuttingDown || renewing) return;
+      renewing = true;
+      const token = tuneRevision;
+      try { await target.keepTuning(); }
+      catch (error) {
+        if (session !== target || token !== tuneRevision) return;
+        if (error.code === 'RADIO_BUSY') {
+          stopRenewal();
+          manualTune = false;
+          if (satTuning) window.dispatchEvent(new Event('k10-tune-released'));
+        }
+        showStatus(liveNote, error.message, true);
+      } finally { renewing = false; }
+    }, 1000);
+  }
   let manualTune = false, satTuning = false, shortwave = false, shuttingDown = false;
   let audioPending = false, audioTransition = false;
   const shortwavePane = el('shortwave-panel');
@@ -154,10 +179,14 @@ export function bindLivePanel(el, showStatus) {
   };
 
   function bind(next) {
+    ++tuneRevision;
+    stopRenewal();
+    nextStep = false;
     clearTimeout(polling);
     audio.stop();
     session = next;
     closingAudio=null;
+    el('tune-side').disabled = false;
     el('tune-frequency').value = '';
     snapshot = null;
     statusError = null;
@@ -211,7 +240,9 @@ export function bindLivePanel(el, showStatus) {
       audio.stop();
       void session?.transport.audioPriority?.(false);
     }
-    if (state.control !== 1 && manualTune) {
+    if (held && (state.control !== 1 || state.selected !== held.side || state.receiving !== held.side)) {
+      stopRenewal();
+      if (satTuning) window.dispatchEvent(new Event('k10-tune-released'));
       manualTune = false;
       showStatus(liveNote, '手台已恢复机身设置。');
     }
@@ -221,30 +252,19 @@ export function bindLivePanel(el, showStatus) {
     renderAudio();
   }
 
-  async function refresh(initial = false, keep = false, pollAudio = false) {
+  async function refresh(initial = false, pollAudio = false) {
     const target = session;
     if (!target || updating === target || shuttingDown || switching) return;
     if (!target.identity || target.locked || target.configBusy || target.panelActive) return;
     if (audioTransition || target.stoppingAudio || target.unconfirmedAudio) return;
-    if (!initial && audio.active && Date.now()-target.lastAudio<2000) {
-      if (manualTune && keep) {
-        try {await target.keepTuning()} catch(error) {if(session===target)showStatus(liveNote,error.message,true)}
-      }
-      return;
-    }
-    if (audio.active && !initial && !manualTune && !pollAudio) return;
+    if (!initial && audio.active && (!pollAudio ||
+        (Date.now()-target.lastAudio<2000 && !manualTune && !satTuning))) return;
+    if (manualRequest) return;
+    const token = tuneRevision;
     updating = target;
     try {
-      if (manualTune && keep) {
-        try { await target.keepTuning(); }
-        catch (error) {
-          if (error.code !== 'RADIO_BUSY') throw error;
-          manualTune = false;
-          if (session === target) showStatus(liveNote, '手台已恢复机身设置。');
-        }
-      }
-      if (audio.active && !initial && !pollAudio) return;
       const state = target.live ? await target.liveStatus() : await target.detectLive();
+      if (token !== tuneRevision) return;
       if (session !== target || audioTransition || target.stoppingAudio) return;
       if (!state) {
         showStatus(liveNote, idlePrompt());
@@ -273,7 +293,7 @@ export function bindLivePanel(el, showStatus) {
     let count = 0;
     const tick = async first => {
       if (!target || target !== session || target.closed) return;
-      if (first || !document.hidden) await refresh(first, !first, ++count % 3 === 0);
+      if (first || !document.hidden) await refresh(first, ++count % 3 === 0);
       if (target === session && resumeAudio && target.live && !audioPending && !audio.active) {
         resumeAudio=false;
         audioPower.click();
@@ -285,6 +305,11 @@ export function bindLivePanel(el, showStatus) {
   }
 
   async function stopTuning(target = session) {
+    if (target === session) {
+      ++tuneRevision;
+      nextStep = false;
+      stopRenewal();
+    }
     if (target?.live && !target.closed) await target.reload();
     if (target === session) {
       manualTune = false;
@@ -298,10 +323,33 @@ export function bindLivePanel(el, showStatus) {
     if (target.configBusy) throw Error('请等待设置读写完成。');
     if (satTuning && kind !== 'satellite') throw Error('请先停止卫星跟踪');
     if (shortwave) throw Error('请先退出短波收听');
-    await target.tune(options);
-    if (session === target) {
+    const token = ++tuneRevision;
+    // A front-panel key or PTT may have released the previous pass
+    // between status polls. Never restart it on the next Doppler step.
+    if (kind === 'satellite' && held) {
+      const actual = await target.liveStatus();
+      if (token !== tuneRevision || target !== session || !satTuning) return;
+      if (actual.control !== 1 || actual.selected !== held.side || actual.receiving !== held.side) {
+        showSnapshot(actual);
+        return;
+      }
+    }
+    let state;
+    try { state = await target.tune(options); }
+    catch (error) {
+      if (token === tuneRevision && session === target && error.code === 'TUNE_MISMATCH') {
+        stopRenewal();
+        manualTune = false;
+        if (satTuning) window.dispatchEvent(new Event('k10-tune-released'));
+      }
+      throw error;
+    }
+    if (session === target && token === tuneRevision) {
       manualTune = kind === 'manual';
-      el('restore-tune').disabled = kind === 'satellite';
+      held = options;
+      startRenewal(target);
+      showSnapshot(state);
+      el('restore-tune').disabled = manualRequest || kind === 'satellite';
     }
   }
 
@@ -309,11 +357,13 @@ export function bindLivePanel(el, showStatus) {
     const target = session;
     if (!target || target.closed) return;
     shuttingDown = true;
+    stopRenewal();
+    nextStep = false;
     clearTimeout(polling);
     try {
       if (audio.active || audioPending || target.unconfirmedAudio) await target.receiveAudio(false);
       if (shortwave) await target.shortwave('stop');
-      if (manualTune || satTuning || wasTracking || snapshot?.control === 1) await stopTuning(target);
+      if (manualRequest || manualTune || satTuning || wasTracking || snapshot?.control === 1) await stopTuning(target);
     } finally {
       audio.stop();
     }
@@ -348,13 +398,14 @@ export function bindLivePanel(el, showStatus) {
   }
   for (const button of document.querySelectorAll('[data-step]')) button.onclick = () => {
     const side = snapshot?.sides[Number(el('tune-side').value)];
-    if (!side || manualRequest || satTuning) return;
+    if (!side || switching || satTuning || shortwave || shuttingDown) return;
     const input = el('tune-frequency');
     try {
       const hz = (input.value ? parseMHz(input.value) : side.rx) + Number(button.dataset.step)*Number(el('step-hz').value);
       if (hz < 25e6 || hz > 580e6) throw Error('接收频率超出范围');
       input.value = formatMHz(hz);
-      el('tune-form').requestSubmit();
+      if (manualRequest) nextStep = true;
+      else el('tune-form').requestSubmit();
     } catch (error) { showStatus(liveNote,error.message,true); }
   };
   el('refresh-live').addEventListener('click', () => void refresh(true));
@@ -369,19 +420,26 @@ export function bindLivePanel(el, showStatus) {
     if (manualRequest || switching || target?.configBusy) return;
     manualRequest = true;
     const submit = el('tune-form').querySelector('[type="submit"]');
-    submit.disabled = true;
+    submit.disabled = el('tune-side').disabled = el('restore-tune').disabled = true;
     try {
-      await tune(target, {
-        hz: parseMHz(el('tune-frequency').value), side: Number(el('tune-side').value),
-        modulation: Number(el('tune-mod').value), bandwidth: Number(el('tune-bw').value),
-        squelch: el('tune-sql').value === '' ? null : el('tune-sql').valueAsNumber,
-      }, 'manual');
-      showStatus(liveNote, '临时接收频率已生效。');
-      await refresh(true, false, true);
-    } catch (error) { showStatus(liveNote, error.message, true); }
-    finally {
+      do {
+        nextStep = false;
+        try {
+          await tune(target, {
+            hz: parseMHz(el('tune-frequency').value), side: Number(el('tune-side').value),
+            modulation: Number(el('tune-mod').value), bandwidth: Number(el('tune-bw').value),
+            squelch: el('tune-sql').value === '' ? null : el('tune-sql').valueAsNumber,
+          }, 'manual');
+          if (session === target && manualTune) showStatus(liveNote, '临时接收频率已生效。');
+        } catch (error) {
+          if (session === target) showStatus(liveNote, error.message, true);
+        }
+      } while (nextStep && session === target && !target?.closed && !shuttingDown);
+    } finally {
       if (session === target) {
         manualRequest = false;
+        el('tune-side').disabled = false;
+        el('restore-tune').disabled = satTuning || (!manualTune && snapshot?.control !== 1);
         submit.disabled = satTuning || shortwave || !target?.live;
       }
     }
@@ -390,7 +448,7 @@ export function bindLivePanel(el, showStatus) {
     try {
       await stopTuning();
       showStatus(liveNote, '已恢复机身设置。');
-      await refresh(true, false, true);
+      await refresh(true, true);
     } catch (error) { showStatus(liveNote, error.message, true); }
   });
 
@@ -518,7 +576,7 @@ export function bindLivePanel(el, showStatus) {
     onAudio: (command, data) => audio.feed(command, data),
     gps: () => snapshot?.gps.position,
     status: () => snapshot,
-    refresh: () => refresh(true,false,true),
+    refresh: () => refresh(true,true),
     onSatelliteTracking: enabled => {
       satTuning = enabled;
       el('tune-form').querySelector('[type="submit"]').disabled = enabled || shortwave || !session?.live;
