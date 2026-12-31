@@ -7,36 +7,36 @@
   <title>K10 Pro 工作台 · 网页版</title>
   <link rel="icon" href="./mark.svg">
   <link rel="stylesheet" href="./vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="./style.css?v=112">
-  <link rel="stylesheet" href="./bench.css?v=112">
+  <link rel="stylesheet" href="./style.css?v=113">
+  <link rel="stylesheet" href="./bench.css?v=113">
   <script defer src="./vendor/leaflet/leaflet.js"></script>
   <script defer src="./sstv.js"></script>
   <script type="importmap">
   {"imports":{
-    "./map.mjs":"./map.mjs?v=112",
-    "./stations.mjs":"./stations.mjs?v=112",
-    "./link.mjs":"./link.mjs?v=112",
-    "./protocol/report.mjs":"./protocol/report.mjs?v=112",
-    "./protocol/mobile.mjs":"./protocol/mobile.mjs?v=112",
-    "./core/audio.mjs":"./core/audio.mjs?v=112",
-    "./protocol/transports.mjs":"./protocol/transports.mjs?v=112",
-    "./handset.mjs":"./handset.mjs?v=112",
-    "./satellite-panel.mjs":"./satellite-panel.mjs?v=112",
-    "./radio-panel.mjs":"./radio-panel.mjs?v=112",
-    "./channels-panel.mjs":"./channels-panel.mjs?v=112",
-    "./protocol/frame.mjs":"./protocol/frame.mjs?v=112",
-    "./protocol/mirror-audio.mjs":"./protocol/mirror-audio.mjs?v=112",
-    "./protocol/panel.mjs":"./protocol/panel.mjs?v=112",
-    "./protocol/radio.mjs":"./protocol/radio.mjs?v=112",
-    "./core/orbit.mjs":"./core/orbit.mjs?v=112"
+    "./map.mjs":"./map.mjs?v=113",
+    "./stations.mjs":"./stations.mjs?v=113",
+    "./link.mjs":"./link.mjs?v=113",
+    "./protocol/report.mjs":"./protocol/report.mjs?v=113",
+    "./protocol/mobile.mjs":"./protocol/mobile.mjs?v=113",
+    "./core/audio.mjs":"./core/audio.mjs?v=113",
+    "./protocol/transports.mjs":"./protocol/transports.mjs?v=113",
+    "./handset.mjs":"./handset.mjs?v=113",
+    "./satellite-panel.mjs":"./satellite-panel.mjs?v=113",
+    "./radio-panel.mjs":"./radio-panel.mjs?v=113",
+    "./channels-panel.mjs":"./channels-panel.mjs?v=113",
+    "./protocol/frame.mjs":"./protocol/frame.mjs?v=113",
+    "./protocol/mirror-audio.mjs":"./protocol/mirror-audio.mjs?v=113",
+    "./protocol/panel.mjs":"./protocol/panel.mjs?v=113",
+    "./protocol/radio.mjs":"./protocol/radio.mjs?v=113",
+    "./core/orbit.mjs":"./core/orbit.mjs?v=113"
   }}
   </script>
-  <script type="module" src="./app.mjs?v=112"></script>
+  <script type="module" src="./app.mjs?v=113"></script>
 </head>
 <body data-page="mirror" data-link="off">
   <header class="top"><div class="wrap">
     <div class="masthead">
-      <h1 class="brand"><img src="mark.svg" width="34" height="34" alt="">K10 Pro <span>工作台</span><small>1.0.12</small></h1>
+      <h1 class="brand"><img src="mark.svg" width="34" height="34" alt="">K10 Pro <span>工作台</span><small>1.0.13</small></h1>
       <span id="link" role="status">未连接</span>
       <div class="connect-actions">
         <button id="usb" type="button"><svg viewBox="0 0 24 24"><path d="M12 19V3m-3 3 3-3 3 3m-3 11-6-4V9m6 5 6-4V7"/><circle cx="12" cy="20" r="1.6"/><circle cx="6" cy="8" r="1"/><path d="M17 5h2v2h-2z"/></svg>USB 连接</button>
@@ -332,12 +332,12 @@
       </section>
 
       <section class="card links" data-view="settings">
-        <a href="https://k10.mm.md/?edition=workbench&amp;v=112#firmware" target="_blank" rel="noopener">配套固件安装页 <span>↗</span></a>
+        <a href="https://k10.mm.md/?edition=workbench&amp;v=113#firmware" target="_blank" rel="noopener">配套固件安装页 <span>↗</span></a>
         <a href="https://guanzi008.github.io/k10pro-cps-web/" target="_blank" rel="noopener">写频与设置 <span>↗</span></a>
       </section>
       <iframe id="installer" title="应用与固件安装" hidden allow="serial; usb"></iframe>
       <section class="card" data-view="updates">
-        <div class="section-head"><h2>K10 Pro 工作台</h2><span class="micro">WEB 1.0.12</span></div>
+        <div class="section-head"><h2>K10 Pro 工作台</h2><span class="micro">WEB 1.0.13</span></div>
         <p>打开固件或槽位页时同步 k10.mm.md 的固件和应用。断网时使用上次校验通过的资源包。</p>
         <p>配合 8.01.53 工作台版固件与对应 NOR 资源使用。首次安装请先刷入主固件，正常开机后进入槽位页安装资源。</p>
         <div class="buttons"><button data-page="fw">安装固件</button><button class="secondary" data-page="slots">管理应用</button></div>

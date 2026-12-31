@@ -51,6 +51,10 @@ ARM 联测依赖同级 firmware 项目、Unicorn 与本地固件仿真归档。S
 
 基于 [K10 Pro 工作台 0.7.1](https://github.com/guanzi008/k10pro-nor-companion/tree/25df59dddade1217d4b2e64cc0bdd1fabe9ddf5e) 的协议层、移动界面、Kotlin/JS 解码器及同版本安装器资源。网页适配、镜像布局、传输管理、地图和卫星接口在本仓库维护。安装器快照来自 [NOR 插件中心](https://github.com/guanzi008/k10pro-nor-web/tree/1219ec52e3bd783ba0e11f929ebaef0606a883aa)。原有代码、固件、插件和第三方资源按各自许可分发，详见 [NOTICE](docs/NOTICE)、[Apache 许可](docs/LICENSE-APACHE)、[插件许可](docs/installer/licenses/)、[satellite.js](docs/vendor/satellite.LICENSE.md) 和 [Leaflet 1.9.4](docs/vendor/leaflet/LICENSE)。
 
+## 1.0.13
+
+内置资源包 13。ACARS RX 11 沿用现有主固件，修复带空格的位置报告，区分缺失字段和无单位原值。安装器的本地译读可直接粘贴 RAW 核对。
+
 ## 1.0.12
 
 实时调频依据手台回读确认。连续点击步进键会累加到最新频率。跟踪时从「过境」点「镜像」进入实时电台，切到录音与 SSTV 也能继续跟踪。在过境页可停止跟踪。浏览器转入后台时结束自动跟踪。使用资源包 12 的工作台主固件与配套运行库，双守听会在临时接收时暂停，结束后恢复。
