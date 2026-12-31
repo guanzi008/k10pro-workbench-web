@@ -64,14 +64,19 @@ try{
     await frame.getByRole('button',{name:'下载',exact:true}).click();
     assert((await download).suggestedFilename().endsWith('8.01.49.k10app'));
   }
+  const uiVersion=await readFile(resolve(root,'index.html'),'utf8');
+  const version=uiVersion.match(/<small>([0-9.]+)<\/small>/)[1];
+  const cacheName='k10-workbench-ui-'+uiVersion.match(/src=".\/app\.mjs\?v=(\d+)"/)[1];
   await open('在线');
   await page.evaluate(async()=>{
     if(!navigator.serviceWorker.controller)await navigator.serviceWorker.register('./offline.js');
     await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error('offline worker timeout')),18000))]);
   });
   await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  assert.ok((await page.evaluate(()=>caches.keys())).includes(cacheName),cacheName);
   await c.setOffline(true);
   await page.goto('about:blank');
   await open('缓存');
+  assert.equal(await page.textContent('.brand small'),version);
   assert.deepEqual(errors,[]);
 }finally{await browser.close();server.close();}
