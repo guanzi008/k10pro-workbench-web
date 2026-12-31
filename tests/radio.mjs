@@ -24,6 +24,7 @@ const stopLoss=flags.includes('--stop-loss');
 const liveLoss=flags.includes('--live-loss');
 const silentNotify=flags.includes('--silent-notify');
 let dropStatus=false;
+let dropTune=flags.includes('--tune-loss'), tunes=0;
 let delaySstvStop=false,delayedStop=false;
 const shortOnly=flags.includes('--short-only');
 const bleLoss=flags.includes('--ble-loss');
@@ -85,6 +86,10 @@ const play = (async () => {
       }
       if (chunk[0] === 0xab && chunk[1] === 0xcd) {
         dropTail = blackhole;
+        if (!serial && chunk[4] === 0xd1 && chunk[5] === 7) {
+          tunes++;
+          if (dropTune) { dropTune=false; dropTail=true; }
+        }
         if(dropStatus && chunk[4]===0xb1){
           // Forward one fragment of the status frame. A subsequent short
           // reply must survive the unfinished 108-byte message.
@@ -688,8 +693,45 @@ try {
   await page.fill('#tune-frequency','145.52500');
   await page.click('#tune-form [type=submit]');
   await page.waitForFunction(()=>document.querySelector('#vfo-b').textContent.includes('145.525'));
+  if (flags.includes('--tune-loss')) {
+    assert.equal(dropTune,false);
+    assert.equal(tunes,1);
+    await page.evaluate(()=>{for(let i=0;i<8;i++)document.querySelector('[data-step="1"]').click()});
+    await page.waitForFunction(()=>document.querySelector('#vfo-b').textContent.includes('145.625'));
+    assert.equal(tunes,3);
+    console.log('Lost Tune ACK recovered by readback, eight steps coalesced to two writes OK');
+  }
   await page.click('#restore-tune');
   await page.waitForFunction(()=>document.querySelector('#vfo-b').textContent.includes('145.375'));
+  if (flags.includes('--doppler')) {
+    const {elements, pass} = await import('./pass-fixture.mjs');
+    await page.click('[data-page="satellite"]');
+    await page.selectOption('#sat-select','1');
+    await page.fill('#sat-lat','31.2');
+    await page.fill('#sat-lon','121.5');
+    await page.setInputFiles('#sat-orbit-file',{
+      name:'orbit.json', mimeType:'application/json', buffer:Buffer.from(JSON.stringify([elements]))
+    });
+    await page.waitForFunction(()=>document.querySelector('#sat-note').textContent.includes('已导入'));
+    await page.evaluate(t=>{window.realNow=Date.now; Date.now=()=>t;},pass.rise+120000);
+    await page.click('#sat-form [type=submit]');
+    await page.click('#sat-track:enabled');
+    await page.waitForFunction(()=>document.querySelector('#sat-note').textContent.includes('跟踪接收'));
+    const first=await page.textContent('#sat-note');
+    await page.click('.radio-nav [data-page="mirror"]');
+    await page.waitForFunction(()=>document.body.dataset.page==='radio');
+    await page.evaluate(t=>{Date.now=()=>t;},pass.set-90000);
+    await page.waitForFunction(old=>document.querySelector('#sat-note').textContent!==old &&
+      document.querySelector('#sat-note').textContent.includes('跟踪接收'),first);
+    assert.equal(await page.textContent('#sat-track'),'停止跟踪');
+    await page.click('[data-page="satellite"]');
+    await page.click('#sat-track');
+    await page.evaluate(()=>{Date.now=window.realNow;});
+    await page.click('.radio-nav [data-page="mirror"]');
+    await page.click('.subnav [data-page="radio"]');
+    await page.waitForFunction(()=>document.querySelector('#vfo-b').textContent.includes('145.375'));
+    console.log('Satellite to radio, second Doppler target and explicit restore OK');
+  }
   await page.click('.subnav [data-page="media"]');
   await page.click('#receive-sstv');
   await page.waitForFunction(()=>document.querySelector('#receive-sstv').textContent.includes('停止接收')&&!document.querySelector('#receive-sstv').disabled);

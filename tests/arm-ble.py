@@ -293,6 +293,14 @@ for line in sys.stdin:
         board.run(0x080056b0, registers=((UC_ARM_REG_R0,0),(UC_ARM_REG_R1,0)), max_instructions=300000)
         board.wait(120)
         reply = drain()
+    elif item.startswith("hold-rx "):
+        # Advance idle time in the OEM 10 ms clock without simulating
+        # every idle CPU instruction. Inspect the RF synthesizer itself.
+        _, hz, elapsed = item.split()
+        board.put_u32(0x20000040, board.u32(0x20000040) + int(elapsed)-1)
+        board.direct_tick()
+        assert board.get(STATE) == 1 and board.hz() == int(hz), (hz,board.hz())
+        reply = drain()
     elif item.startswith("ticks "):
         board.wait(int(item.split()[1]))
         reply = drain()
