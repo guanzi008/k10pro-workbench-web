@@ -53,18 +53,19 @@ export function bindLivePanel(el, showStatus) {
     onRecording: addRecording,
   });
 
+  const radioTask = () => snapshot?.control === 3;
   function renderAudio() {
     const pendingStop=session?.unconfirmedAudio;
     audioPower.textContent = session?.stoppingAudio ? '正在关闭…' : pendingStop ? '重试关闭' :
       audio.active ? '关闭接收音频' : '开启接收音频';
     const needsStock = session && !session.canPauseReport && session.mode !== 'stock';
-    audioPower.disabled = fmTracking || audioPending || !!session?.stoppingAudio || !session?.live || (!audio.active && !pendingStop && (needsStock || shortwave));
+    audioPower.disabled = radioTask() || fmTracking || audioPending || !!session?.stoppingAudio || !session?.live || (!audio.active && !pendingStop && (needsStock || shortwave));
     audioRecord.disabled = audioPending || !audio.active;
     audioRecord.textContent = audio.manual ? '结束录音' : '手动录音';
     const activeTransport=session?.wired?'USB':session?.longAudio?'蓝牙 241 B':'蓝牙 177 B';
     el('audio-counts').textContent = audio.active ?
       `${audio.open ? '正在接收' : '等待静噪打开'} · ${activeTransport} · ${audio.received} 帧 · 缺失 ${audio.lost} 帧 · 采样缺失 ${audio.missedMs} ms` : '';
-    el('audio-note').textContent = fmTracking ? 'FM 跟踪中，请使用手台收听。' :
+    el('audio-note').textContent = radioTask() ? '手台正在独立跟频或录音，结束任务后可收听。' : fmTracking ? 'FM 跟踪中，请使用手台收听。' :
       pendingStop ? '手台尚未确认停止，请重试关闭。' : needsStock ? '请更新工作台固件，或选择原厂 APRS 上报模式。' :
       audio.active ? audio.autoRecord ? '收到来话时自动保存录音。' : '已开启接收音频。' :
       session?.canPauseReport && session.transport.kind === 'ble' ? '收音时暂停 KISS 或 GPS 上报，关闭后恢复。' : '';
@@ -72,7 +73,7 @@ export function bindLivePanel(el, showStatus) {
     capture.disabled=audioPower.disabled;
     capture.textContent=session?.stoppingAudio?'正在关闭…':pendingStop?'重试关闭':audio.active && el('audio-sstv').checked?'停止接收':'开始收图';
     el('receive-note').textContent=el('audio-counts').textContent || (session?.live ? el('audio-note').textContent || '选好频率后即可收图。' : '无需连接即可从 WAV 解码。实时收图请先连接工作台版手台。');
-    el('sw-form').querySelector('[type="submit"]').disabled = audio.active || audioPending || !session?.live;
+    el('sw-form').querySelector('[type="submit"]').disabled = radioTask() || audio.active || audioPending || !session?.live;
   }
 
   el('receive-sstv').onclick=()=>{
@@ -192,6 +193,7 @@ export function bindLivePanel(el, showStatus) {
     el('tune-side').disabled = false;
     el('tune-frequency').value = '';
     snapshot = null;
+    for (const control of document.querySelectorAll('#tune-form input, #tune-form select, [data-step], #vfo-a, #vfo-b')) control.disabled = false;
     statusError = null;
     manualTune = satTuning = fmTracking = shortwave = shuttingDown = audioPending = audioTransition = selected = false;
     manualRequest = false;
@@ -207,11 +209,19 @@ export function bindLivePanel(el, showStatus) {
   }
 
   function showSnapshot(state) {
+    const wasTask = radioTask();
     snapshot = state;
+    if (radioTask() || wasTask) {
+      el('tune-frequency').value = '';
+      el('tune-side').value = String(state.selected);
+    }
+    for (const control of document.querySelectorAll('#tune-form input, #tune-form select, [data-step], #vfo-a, #vfo-b')) {
+      control.disabled = radioTask() || (control.id === 'tune-side' && manualRequest);
+    }
     el('live-controls').hidden = false;
     el('refresh-live').hidden = false;
     if (!selected && !manualTune && !satTuning) el('tune-side').value = String(state.selected);
-    if (!manualTune && !satTuning && !el('tune-frequency').value && document.activeElement!==el('tune-frequency')) {
+    if (!manualTune && !satTuning && !el('tune-frequency').value && (radioTask() || document.activeElement!==el('tune-frequency'))) {
       const current=state.sides[Number(el('tune-side').value)];
       if(current?.rx) el('tune-frequency').value=formatMHz(current.rx);
     }
@@ -260,9 +270,11 @@ export function bindLivePanel(el, showStatus) {
         document.activeElement !== el('tune-frequency')) {
       el('tune-frequency').value = formatMHz(state.sides[held.side].rx);
     }
+    if (radioTask()) showStatus(liveNote,'手台正在独立跟频或录音，可在手机工作台结束任务。');
+    else if (wasTask) showStatus(liveNote,'手台任务已结束。');
     shortwave = state.control === 2;
     el('sw-close').disabled = !shortwave;
-    el('tune-form').querySelector('[type="submit"]').disabled = satTuning || shortwave || manualRequest;
+    el('tune-form').querySelector('[type="submit"]').disabled = radioTask() || satTuning || shortwave || manualRequest;
     renderAudio();
   }
 
@@ -292,7 +304,7 @@ export function bindLivePanel(el, showStatus) {
       const firstStatus=!snapshot;
       showSnapshot(state);
       window.dispatchEvent(new Event('k10-live'));
-      if(firstStatus)showStatus(liveNote,'工作台固件已连接。');
+      if(firstStatus && !radioTask())showStatus(liveNote,'工作台固件已连接。');
       else if(statusError && liveNote.textContent===statusError)showStatus(liveNote,'实时状态已恢复。');
       statusError=null;
     } catch (error) {
@@ -346,6 +358,7 @@ export function bindLivePanel(el, showStatus) {
   }
 
   async function issueTune(target, options, kind) {
+    if (radioTask()) throw Error('手台任务进行中，请先在手机工作台停止。');
     if (!target?.live || target.closed) throw Error('请连接工作台固件');
     if (target.configBusy) throw Error('请等待设置读写完成。');
     if (satTuning && kind !== 'satellite') throw Error('请先停止卫星跟踪');
@@ -429,7 +442,7 @@ export function bindLivePanel(el, showStatus) {
   }
 
   function enterTracking(fm) {
-    if (!session?.live || session.configBusy || session.panelActive || !snapshot || shortwave || shuttingDown || audioPending || manualRequest) return false;
+    if (radioTask() || !session?.live || session.configBusy || session.panelActive || !snapshot || shortwave || shuttingDown || audioPending || manualRequest) return false;
     const needsRestore = manualTune;
     manualTune = false;
     satTuning = true;
@@ -442,7 +455,7 @@ export function bindLivePanel(el, showStatus) {
   for (const [i,id] of ['vfo-a','vfo-b'].entries()) {
     el(id).addEventListener('click', async () => {
       const target = session;
-      if (!target?.live || target.configBusy || !snapshot || switching || manualRequest || audioPending || satTuning) return;
+      if (radioTask() || !target?.live || target.configBusy || !snapshot || switching || manualRequest || audioPending || satTuning) return;
       if (manualTune || shortwave) { showStatus(liveNote, '请先恢复机身调频或退出短波。', true); return; }
       switching = true;
       try {
@@ -460,7 +473,7 @@ export function bindLivePanel(el, showStatus) {
   }
   for (const button of document.querySelectorAll('[data-step]')) button.onclick = () => {
     const side = snapshot?.sides[Number(el('tune-side').value)];
-    if (!side || switching || satTuning || shortwave || shuttingDown) return;
+    if (radioTask() || !side || switching || satTuning || shortwave || shuttingDown) return;
     const input = el('tune-frequency');
     try {
       const hz = (input.value ? parseMHz(input.value) : side.rx) + Number(button.dataset.step)*Number(el('step-hz').value);
@@ -479,7 +492,7 @@ export function bindLivePanel(el, showStatus) {
   el('tune-form').addEventListener('submit', async event => {
     event.preventDefault();
     const target = session;
-    if (manualRequest || switching || target?.configBusy) return;
+    if (radioTask() || manualRequest || switching || target?.configBusy) return;
     manualRequest = true;
     const submit = el('tune-form').querySelector('[type="submit"]');
     submit.disabled = el('tune-side').disabled = el('restore-tune').disabled = true;
@@ -526,7 +539,7 @@ export function bindLivePanel(el, showStatus) {
   });
   async function toggleAudio() {
     const target = session;
-    if (!target || fmTracking || audioPending || target.stoppingAudio) return;
+    if (!target || radioTask() || fmTracking || audioPending || target.stoppingAudio) return;
     if (target.configBusy || target.panelActive) {showStatus(liveNote,'请等待设置读写完成。',true);return;}
     const on = !audio.active && !target.unconfirmedAudio;
     audioPending = audioTransition = true;
@@ -602,7 +615,7 @@ export function bindLivePanel(el, showStatus) {
   }
   el('sw-read').onclick=()=>shortwavePane.dispatchEvent(new Event('toggle'));
   shortwavePane.addEventListener('toggle', async () => {
-    if (!shortwavePane.open)return;
+    if (radioTask() || !shortwavePane.open)return;
     if (!session?.live || audio.active || satTuning || session.configBusy) {
       showStatus(swNote,!session?.live?'请连接工作台固件后重新检测。':'请先结束音频、卫星跟踪或设置读写。',true);return;
     }
@@ -612,7 +625,7 @@ export function bindLivePanel(el, showStatus) {
   el('sw-form').addEventListener('submit', async event => {
     event.preventDefault();
     try {
-      if (!session || session.configBusy || audio.active || satTuning) throw Error('请先停止音频或卫星跟踪');
+      if (radioTask() || !session || session.configBusy || audio.active || satTuning) throw Error('请先停止音频或卫星跟踪');
       if (manualTune) await stopTuning();
       swStatus(await session.shortwave('tune', {
         hz: parseMHz(el('sw-frequency').value), mode: Number(el('sw-mode').value),
@@ -645,9 +658,9 @@ export function bindLivePanel(el, showStatus) {
       renderAudio();
       el('tune-form').querySelector('[type="submit"]').disabled = enabled || shortwave || !session?.live;
     },
-    canTrack: () => Boolean(session?.live && !shortwave && !shuttingDown),
+    canTrack: () => Boolean(session?.live && !radioTask() && !shortwave && !shuttingDown),
     pendingAudioStop: () => (audioPending && closingAudio) || session?.stopTask,
-    safeToEdit: () => !session?.stoppingAudio && !session?.unconfirmedAudio && !session?.panelActive && !manualRequest && !switching && !audio.active && !audioPending && !shortwave && !manualTune && !satTuning,
+    safeToEdit: () => !radioTask() && !session?.stoppingAudio && !session?.unconfirmedAudio && !session?.panelActive && !manualRequest && !switching && !audio.active && !audioPending && !shortwave && !manualTune && !satTuning,
     enterTracking, stopTrackingAudio,
   };
 }

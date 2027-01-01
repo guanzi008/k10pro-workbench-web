@@ -264,6 +264,16 @@ for line in sys.stdin:
         assert tx_frames==[bytes.fromhex(item.split()[1])],tx_frames
         tx_frames.clear()
         reply=b""
+    elif item in ("pass-on", "pass-off"):
+        # A second client has already armed the disconnected radio.
+        # Inject the control operation, not a fabricated status reply.
+        assert not serial
+        op=1 if item=='pass-on' else 2
+        result=board.request(0x07d4,struct.pack("<4I",op,0x314159,120,3))
+        assert result[0][0]==0x07d5 and result[0][1][4:8]==bytes(4),result
+        board.wait(2)
+        assert board.get(STATE)==(3 if op==1 else 0)
+        reply=drain()
     elif item == "rx-open":
         board.loop(irq=4)
         board.wait(25)

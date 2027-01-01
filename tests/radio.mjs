@@ -694,6 +694,19 @@ try {
       console.log('stopped live RX',fault,'and GATT stayed up');
     }
   }
+  if (!serial && flags.includes('--offline-pass')) {
+    await fixture.send('pass-on');
+    await page.click('#refresh-live');
+    await page.waitForFunction(()=>document.querySelector('#tune-frequency').disabled);
+    for(const id of ['audio-power','receive-sstv','vfo-a','vfo-b','tune-side'])
+      assert(await page.isDisabled('#'+id),id);
+    assert(await page.isDisabled('#tune-form [type=submit]'));
+    await fixture.send('pass-off');
+    await page.click('#refresh-live');
+    await page.waitForFunction(()=>!document.querySelector('#tune-frequency').disabled);
+    assert(await page.isEnabled('#audio-power'));
+    console.log('Offline task protected, controls restored after stop OK');
+  }
   await page.selectOption('#tune-side','1');
   await page.fill('#tune-frequency','145.52500');
   await page.click('#tune-form [type=submit]');
