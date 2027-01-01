@@ -91,7 +91,7 @@ if install:
                 assert installer_request(check,pointer,sector)==expected
     assert board.nor[0x304000:0x305000] == system
     assert board.nor[0x305000:0x30d000] == text
-    assert board.nor[0x30d000:0x30f000] == companion
+    assert board.nor[0x30d000:0x310000] == companion
     for slot in range(16):
         installer_request(0, sector=slot)
     for hook in usb.hooks:
