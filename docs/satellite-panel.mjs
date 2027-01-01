@@ -14,7 +14,7 @@ export function bindSatellitePanel(el, showStatus, radioPanel) {
   if(el('sat-kind')) el('sat-kind').onchange=event=>{
     const old=list.value,kind=event.target.value;
     list.replaceChildren(...SATELLITES.flatMap((sat,i)=>{
-      const matches=kind==='all' || sat.name.includes(kind) || (kind==='FM' && !sat.observe && !/SSTV|APRS/.test(sat.name));
+      const matches=kind==='all' || sat.name.includes(kind) || (kind==='FM' && sat.fm);
       return matches ? [new Option(sat.name,String(i))]:[];
     }));
     if([...list.options].some(o=>o.value===old))list.value=old;
@@ -23,7 +23,7 @@ export function bindSatellitePanel(el, showStatus, radioPanel) {
 
   function updateButtons() {
     el('sat-from-gps').disabled = !radioPanel.gps();
-    track.textContent = tracking ? '停止跟踪' : '跟踪接收频率';
+    track.textContent = tracking ? '停止跟踪' : chosen()?.fm ? '只跟频 · 手台收听' : '跟踪接收频率';
     track.disabled = chosen().observe || !tracking && (!prediction || !radioPanel.canTrack() ||
       !canTrackEpoch(prediction.orbit.epoch) || Boolean(trackingRequest));
   }
@@ -187,6 +187,11 @@ export function bindSatellitePanel(el, showStatus, radioPanel) {
   async function applyTracking(task) {
     try {
       if (tracking !== task || document.hidden || task.session.closed) return;
+      if (task.stopAudio) {
+        await radioPanel.stopTrackingAudio(task.session);
+        task.stopAudio = false;
+        if (tracking !== task) return;
+      }
       if (task.restore) {
         await radioPanel.stopTuning(task.session);
         task.restore = false;
@@ -253,9 +258,9 @@ export function bindSatellitePanel(el, showStatus, radioPanel) {
   track.addEventListener('click', () => {
     if (tracking) { void stopTracking(true, '已停止跟踪。'); return; }
     if (!prediction || !radio || track.disabled) return;
-    const plan = radioPanel.enterTracking();
+    const plan = radioPanel.enterTracking(!!chosen().fm);
     if (!plan) { showStatus(note, '请等手台空闲后再开始跟踪。', true); return; }
-    tracking = { session: radio, failures: 0, options: { side: plan.side, modulation: 0, bandwidth: 0 }, restore: plan.needsRestore };
+    tracking = { session: radio, failures: 0, stopAudio: plan.stopAudio, options: { side: plan.side, modulation: 0, bandwidth: 0 }, restore: plan.needsRestore };
     lastFrequency = null;
     updateButtons();
     scheduleTracking(tracking);

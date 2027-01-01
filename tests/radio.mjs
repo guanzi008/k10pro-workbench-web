@@ -709,6 +709,12 @@ try {
   await page.click('#restore-tune');
   await page.waitForFunction(()=>document.querySelector('#vfo-b').textContent.includes('145.375'));
   if (flags.includes('--doppler')) {
+    // Start from a live stream, so an FM pass must actually turn the
+    // radio's audio path off rather than simply blanking the player.
+    await page.evaluate(()=>document.querySelector('#audio-power').click());
+    await page.waitForFunction(()=>document.querySelector('#audio-power').textContent.includes('关闭接收音频') &&
+      !document.querySelector('#audio-power').disabled);
+    const beforeFm = startCount;
     const {elements, pass} = await import('./pass-fixture.mjs');
     await page.click('[data-page="satellite"]');
     await page.selectOption('#sat-select','1');
@@ -723,6 +729,9 @@ try {
     await page.click('#sat-track:enabled');
     await page.waitForFunction(()=>document.querySelector('#sat-note').textContent.includes('跟踪接收'));
     const first=await page.textContent('#sat-note');
+    await fixture.send('phone-stopped');
+    assert(await page.isDisabled('#audio-power'));
+    assert(await page.isDisabled('#receive-sstv'));
     await page.click('.radio-nav [data-page="mirror"]');
     await page.waitForFunction(()=>document.body.dataset.page==='radio');
     refreshOnTune = !serial;
@@ -730,6 +739,9 @@ try {
     await page.waitForFunction(old=>document.querySelector('#sat-note').textContent!==old &&
       document.querySelector('#sat-note').textContent.includes('跟踪接收'),first);
     assert.equal(refreshOnTune, false);
+    await fixture.send('phone-stopped');
+    assert.equal(startCount,beforeFm);
+    console.log('FM pass stopped the old stream and kept radio audio upload off');
     const second = await page.textContent('#sat-note');
     assert.equal(await page.inputValue('#tune-frequency'), second.match(/[0-9]+[.][0-9]+/)[0]);
     assert.equal(await page.textContent('#sat-track'),'停止跟踪');
@@ -739,6 +751,8 @@ try {
     await page.click('.radio-nav [data-page="mirror"]');
     await page.click('.subnav [data-page="radio"]');
     await page.waitForFunction(()=>document.querySelector('#vfo-b').textContent.includes('145.375'));
+    assert(await page.isEnabled('#audio-power'));
+    assert(await page.isEnabled('#receive-sstv'));
     console.log('Satellite to radio, second Doppler target and explicit restore OK');
   }
   await page.click('.subnav [data-page="media"]');
