@@ -2,12 +2,13 @@ import {acarsTools} from './acars.mjs?v=11';
 import {lbjTools} from './lbj.mjs?v=ext1';
 import {migrationPlan} from './migration.mjs?v=apps53';
 import { exportForm } from "./pager.mjs";
-import {profiles,history49,latest53,readFile,pluginUrl,previewUrl,enableRefresh} from './source.mjs?v=sync113';
-import { AppInstaller, appHash, readModule } from './client.mjs?v=sync113';
-import { WebSerialTransport } from './device.mjs?v=sync113';
+import {profiles,history49,latest53,readFile,pluginUrl,previewUrl,enableRefresh} from './source.mjs?v=sync114';
+import { AppInstaller, appHash, readModule } from './client.mjs?v=sync114';
+import { WebSerialTransport } from './device.mjs?v=sync114';
 
 const $=id=>document.getElementById(id);
 const icons={
+  'sat-pass':'M9 4l11 11-5 5L4 9z M6 7L3 4l2-2 3 3 M17 17l3 3 M15 3a7 7 0 0 1 6 6 M3 14a7 7 0 0 0 7 7 M7 14a3 3 0 0 0 3 3',
   gnsstest:'M3 20h18 M5 17v-4 M10 17V9 M15 17V6 M20 17V3 M3 4a7 7 0 0 1 5 5 M3 8l1 1',
   acarsrx:'M12 2q2 0 2 4v3l8 5v2l-8-2v4l3 2v2l-5-1-5 1v-2l3-2v-4l-8 2v-2l8-5V6q0-4 2-4Z',
   aisrx:'M3 15l9-4 9 4-3 5H6z M6 13V7h12v6 M12 7V2 M8 4h8 M2 22h20',
@@ -70,6 +71,7 @@ function selectCatalog(kind){
   if(!Object.hasOwn(catalogs,kind))throw Error('不支持此固件的插件版本');
   profile=profiles[kind];
   catalog=catalogs[kind];
+  if(kind!=='mainWorkbench')catalog=catalog.filter(app=>app.id!=='sat-pass');
   if(profile.abi===2 && !profile.aprsText)useStandaloneAcars();
   else if(profile.aprsText && !profile.flight)usePositionAcars();
   else if(profile.flight && !profile.detail)useFlightAcars();
@@ -77,8 +79,8 @@ function selectCatalog(kind){
   filter='全部';
 }
 const versionHelp={
-  mainWorkbench:'支持 USB 和蓝牙读屏、按键和按住 PTT 讲话。按 # 后输入频率或信道号。',
-  mainWorkbenchDirect:'支持 USB 和蓝牙读屏、按键和按住 PTT 讲话。数字键直接输入频率或信道号，按 # 后使用快捷键。',
+  mainWorkbench:'支持离线卫星通联、SSTV 缓存、USB 和蓝牙镜像。按 # 后输入频率或信道号。',
+  mainWorkbenchDirect:'支持离线卫星通联、SSTV 缓存、USB 和蓝牙镜像。数字键直接输入频率或信道号，按 # 后使用快捷键。',
   main:'支持 APRS 中文收件。主屏按 # 再按数字输入频率或信道号。',
   mainDirect:'支持 APRS 中文收件。主屏直接输入频率或信道号，按 # 再按数字使用快捷键。',
   main49:'配套使用 8.01.49 的应用。旧版不支持 APRS 信道 A/B。',
@@ -244,6 +246,8 @@ async function connect(){
         client.installWorkbench(workbench,(n,total)=>status('正在核对工作台运行库 · '+n+' / '+total),
           control.previousSectors));
     }
+    if(client.previousWorkbench || client.workbenchConflict || !client.resourcesReady)
+      catalog=catalog.filter(app=>app.id!=='sat-pass');
     if(client.resourcesReady && profile.aprsText){
       transferStep='核对 APRS 中文资源';
       const {asset,bytes}=profile.aprsText;
@@ -592,6 +596,8 @@ function install(app,local){
   if(!app)return modal('此版本暂无该插件',['请重新选择应用。']);
   if(local && readModule(local).abi!==profile.abi)return modal('插件版本不匹配',['当前目录为 '+profile.version+'，请下载对应版本的插件。']);
   if(!ready()){needDevice();return;}
+  if(app.title==='Sat Pass' && !catalog.some(item=>item.id==='sat-pass'))
+    return modal('需要升级工作台固件',['请安装新版 8.01.53 工作台固件，正常开机后重新连接并更新运行库。']);
   const old=slots.findIndex(s=>s?.name===app.title);
   const extra=local?readModule(local).image?.length>3072:app.bytes>3584;
   const preferred=planned().find(r=>r.title===app.title)?.index??-1;
@@ -806,7 +812,7 @@ window.addEventListener('disconnect',e=>{
   }
 });
 
-import { setupFirmware } from './firmware.mjs?v=sync113';
+import { setupFirmware } from './firmware.mjs?v=sync114';
 setupFirmware(async () => {
   if (busy) throw Error('请等待插件操作结束。');
   const current=connected()?firmwareName(profile):null;
@@ -825,7 +831,7 @@ $('fw-version').onchange=()=>{selectTarget($('fw-version').value);render();};
 export {run,connect,disconnect,connected,slots,installer,render,selectTarget,filter,helperInfo};
 enableRefresh(()=>busy || !!transport || !!$('fw-main').disabled);
 const query=new URLSearchParams(location.search);
-selectTarget(query.get('edition')==='workbench'
+selectTarget(query.get('edition')==='workbench' || location.hash==='#sat-pass'
   ? query.get('layout')==='direct'?'mainWorkbenchDirect':'mainWorkbench'
   : query.get('layout')==='direct'?'mainDirect':'main');
 try{const target=sessionStorage.getItem('installer-target');sessionStorage.removeItem('installer-target');if(Object.hasOwn(versionHelp,target))selectTarget(target);}catch{}

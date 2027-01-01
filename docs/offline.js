@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Keep a working copy of the UI for a disconnected computer. Radio data,
 // external maps and the separately verified release never enter this cache.
-const cacheName='k10-workbench-ui-113';
+const cacheName='k10-workbench-ui-114';
 const paths=[
   'index.html','style.css','bench.css','mark.svg','sstv.js',
   'vendor/leaflet/leaflet.js','vendor/leaflet/leaflet.css','vendor/satellite.mjs',
