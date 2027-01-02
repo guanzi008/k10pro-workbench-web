@@ -2,9 +2,9 @@ import {acarsTools} from './acars.mjs?v=11';
 import {lbjTools} from './lbj.mjs?v=ext1';
 import {migrationPlan} from './migration.mjs?v=apps53';
 import { exportForm } from "./pager.mjs";
-import {profiles,history49,latest53,readFile,pluginUrl,previewUrl,enableRefresh} from './source.mjs?v=sync114';
-import { AppInstaller, appHash, readModule } from './client.mjs?v=sync114';
-import { WebSerialTransport } from './device.mjs?v=sync114';
+import {profiles,history49,latest53,readFile,pluginUrl,previewUrl,enableRefresh} from './source.mjs?v=sync115';
+import { AppInstaller, appHash, readModule } from './client.mjs?v=sync115';
+import { WebSerialTransport } from './device.mjs?v=sync115';
 
 const $=id=>document.getElementById(id);
 const icons={
@@ -232,7 +232,7 @@ async function connect(){
         system=await downloadResources(previous.system.asset,previous.system.bytes);
         systemProfile={...profile,previousSectors:[...profile.previousSectors,...previous.system.previousSectors]};
       }
-      client.previousWorkbench=Boolean(previous);
+      client.previousWorkbench=control.bytes<12288;
       if(identity.length===8 && fingerprint.getUint32(0,true)===profile.olderSystem)
         throw Error('手台是早期工作台固件。请重新刷入新版工作台固件，正常开机后再连接。');
       if(identity.length!==8 || fingerprint.getUint32(0,true)!==appHash(system) ||
@@ -814,7 +814,7 @@ window.addEventListener('disconnect',e=>{
   }
 });
 
-import { setupFirmware } from './firmware.mjs?v=sync114';
+import { setupFirmware } from './firmware.mjs?v=sync115';
 setupFirmware(async () => {
   if (busy) throw Error('请等待插件操作结束。');
   const current=connected()?firmwareName(profile):null;
